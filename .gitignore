@@ -1,0 +1,13 @@
+/build/
+/dist/
+/.signing/
+*.p12
+*.jks
+*.keystore
+*.idsig
+local-signing-pass.txt
+*.log
+.idea/
+local.properties
+.DS_Store
+Thumbs.db

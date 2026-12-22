@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Comment Cleanup</string>
+    <string name="service_name">Comment Cleanup for TikTok</string>
+    <string name="service_description">Reads the TikTok comment history and comment controls to delete your matching comments when you start a cleanup. It acts only in TikTok and stops when requested. Screen contents and account details stay on this device.</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F5F6F0</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowBackground">#F5F6F0</item>
+        <item name="android:colorAccent">#1B7259</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
