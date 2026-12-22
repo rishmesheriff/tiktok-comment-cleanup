@@ -41,15 +41,17 @@ Every action is based on a fresh accessibility snapshot. Where a comment is miss
 
 ## Comments on unavailable posts
 
-A lock icon in Comment history or an unavailable-video message may coexist with a visible, deletable comment. The service opens these entries and attempts to match the actual comment first. It recognizes a read-only sheet by its comment-count heading and a Close button on the same header row. Its matching rules require the configured owner and comment text, with adjacent date evidence for flat comment rows where the Reply action is absent. An explicit empty sheet or unavailable post without an exposed comment sheet is recorded as unavailable after a loading delay.
+A lock icon in Comment history or an unavailable-video message may coexist with a visible, deletable comment. The service opens these entries and attempts to match the actual comment first. It recognizes a read-only sheet by its comment-count heading and a Close button on the same header row. Its matching rules require the configured owner and comment text, with adjacent date evidence for flat comment rows where the Reply action is absent. Unavailable indicators are retained for the current entry even if a notification disappears while loading. The service allows 15 seconds for a sheet to appear and waits for a read-only empty sheet to remain empty for eight seconds before recording an unavailable result. A late-arriving read-only sheet receives a further matching window.
+
+Sticker-only entries appear as `[Sticker]` in history. When the corresponding comment contains an accessible image with no text, the service requires a unique sticker row attributed to the configured owner and a matching posting date. A long-press on the date reveals the comment action menu. A long-press on the sticker itself opens the sticker menu.
 
 ## Session recovery and retries
 
 Each account journal stores confirmed deletions, the requested limit, unresolved skips, the current retry pass, and any pending deletion checkpoint. A deletion is checkpointed before activating its Delete control and cleared after verified deletion or a recorded skip. An incomplete session is resumed explicitly from the dashboard. If its process was terminated with a pending deletion, that entry is treated as unverified until it can be reviewed again.
 
-The first history pass skips entries already in the journal. When it reaches the end, an extra pass is made only over eligible unverified entries. Each is attempted once in that pass. An unavailable post and a manual skip are excluded. The retry result is stored in the same journal, and a verified deletion resolves the corresponding skip. The report also supports an explicit follow-up retry. The history key uses comment body and displayed posting date, so identical text posted on the same date may remain ambiguous when TikTok does not expose a unique identifier.
+The first history pass skips entries already in the journal. When it reaches the end, an extra pass is made over eligible unavailable and unverified entries. Each is attempted once in that pass. The retry result is stored in the same journal, and a verified deletion resolves the corresponding skip. The report supports Retry skipped as well as Check all remaining, which also visits history entries outside the journal. Both respect manual skips. The history key uses comment body and displayed posting date, so identical text posted on the same date may remain ambiguous when TikTok does not expose a unique identifier.
 
-On upgrade from v1.5, old unavailable records are migrated to the unverified category so they receive one additional check with the read-only sheet rules introduced in v1.6. The existing session count and manual skips are preserved, and the original reason remains visible in the review dialog.
+On upgrade from v1.5 or v1.6, unavailable records are migrated to the unverified category for another check with the delayed-sheet handling in v1.7. The existing session count and manual skips are preserved, and the original reason remains visible in the review dialog.
 
 When TikTok leaves the foreground briefly, the service waits up to 20 seconds. On return, it uses a fresh snapshot to recover through Comment history rather than continuing a stale menu action. An unconfirmed interrupted deletion remains a retryable record. A longer interruption or an explicit user pause requires manual resume.
 
@@ -69,7 +71,7 @@ Run both pure Java test suites from the repository root with a JDK installed.
 .\tests\run-tests.ps1
 ```
 
-The fixture under `tests/fixture/` is a disposable demonstration of comment history, comment panels and deletion controls. It includes an unavailable post and a comment hidden until its second visit. It uses the same Android package name as one supported TikTok package so that the Accessibility service can recognize it. Use it only in a separate test emulator, because it cannot coexist with TikTok under that package name.
+The fixture under `tests/fixture/` is a disposable demonstration of comment history, comment panels and deletion controls. It includes an unavailable post, an empty sheet, a comment hidden until its second visit, and two unavailable-post comments that become visible after a 5.5-second delay. One of those two starts on an unavailable screen and the other starts with an empty sheet. It uses the same Android package name as one supported TikTok package so that the Accessibility service can recognize it. Use it only in a separate test emulator, because it cannot coexist with TikTok under that package name.
 
 To build the fixture in a separate workspace, use the Android SDK `aapt2`, `javac`, `d8`, `aapt`, `zipalign` and `apksigner` tools in the same sequence as `build.ps1`. Point the resource-link step to `FixtureManifest.xml`, compile `FixtureActivity.java`, and sign with a test key. Install both APKs on the emulator and use the sample account `@sample`, display name `Sample Name`.
 

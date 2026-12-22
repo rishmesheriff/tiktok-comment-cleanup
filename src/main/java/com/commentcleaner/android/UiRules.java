@@ -335,6 +335,7 @@ final class UiRules {
         List<Comment> result = new ArrayList<>();
         Node header = commentsHeader(tree);
         int panelTop = header == null ? tree.height / 30 : header.top;
+        if (wanted.equalsIgnoreCase("[Sticker]")) return findStickerComment(tree, account, entry, panelTop);
         for (Node body : tree.nodes) {
             if (!body.occupiesScreen() || body.cy() <= panelTop) continue;
             int confidence = bodyConfidence(body, wanted);
@@ -371,6 +372,58 @@ final class UiRules {
         if (result.isEmpty()) return null;
         if (result.get(0).confidence == 1 && result.size() > 1) return null;
         return result.get(0);
+    }
+
+    private static Comment findStickerComment(Tree tree, Account account, Entry entry, int panelTop) {
+        List<Comment> matches = new ArrayList<>();
+        for (Node image : tree.nodes) {
+            if (!image.occupiesScreen() || image.top <= panelTop || !image.longClickable
+                || !image.className.endsWith("ImageView") || !image.label().isEmpty()
+                || image.width() < tree.width / 10 || image.height() < tree.width / 10) continue;
+            for (Node row = image.parent; row != null && smallGroup(row, tree); row = row.parent) {
+                if (!ownsBody(tree, row, image, account)) continue;
+                List<Node> dates = new ArrayList<>();
+                for (Node member : tree.descendants(row)) {
+                    if (!member.occupiesScreen() || member.top < image.bottom - 2
+                        || member.top - image.bottom > tree.height / 20
+                        || Math.abs(member.left - image.left) > tree.width / 12) continue;
+                    if (samePostingDate(entry.date, member.label())) addDistinct(dates, member);
+                }
+                if (dates.size() == 1) {
+                    // Long-press the date, which opens the comment menu. The
+                    // sticker image itself opens a different Save sticker menu.
+                    addComment(matches, new Comment(dates.get(0), row));
+                    break;
+                }
+            }
+        }
+        return matches.size() == 1 ? matches.get(0) : null;
+    }
+
+    private static boolean samePostingDate(String history, String visible) {
+        if (!isDate(history) || !isDate(visible)) return false;
+        if (lower(history).equals(lower(visible))) return true;
+        int[] first = calendarDate(history);
+        int[] second = calendarDate(visible);
+        return first != null && second != null && first[1] == second[1] && first[2] == second[2]
+            && (first[0] == 0 || second[0] == 0 || first[0] == second[0]);
+    }
+
+    private static int[] calendarDate(String value) {
+        String date = lower(value);
+        Matcher iso = Pattern.compile("(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})").matcher(date);
+        if (iso.matches()) return new int[] { Integer.parseInt(iso.group(1)), Integer.parseInt(iso.group(2)), Integer.parseInt(iso.group(3)) };
+        Matcher shortDate = Pattern.compile("(\\d{1,2})[-/](\\d{1,2})(?:[-/](\\d{4}))?").matcher(date);
+        if (shortDate.matches()) return new int[] { shortDate.group(3) == null ? 0 : Integer.parseInt(shortDate.group(3)),
+            Integer.parseInt(shortDate.group(1)), Integer.parseInt(shortDate.group(2)) };
+        Matcher named = Pattern.compile("([a-z]+) (\\d{1,2})(?:,? (\\d{4}))?").matcher(date);
+        if (!named.matches()) return null;
+        String[] months = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"};
+        for (int i = 0; i < months.length; i++) {
+            if (named.group(1).startsWith(months[i])) return new int[] { named.group(3) == null ? 0 : Integer.parseInt(named.group(3)),
+                i + 1, Integer.parseInt(named.group(2)) };
+        }
+        return null;
     }
 
     private static boolean exactCompoundComment(String label, Account account, String body) {
@@ -498,9 +551,29 @@ final class UiRules {
     }
 
     static boolean unavailableComment(Tree tree) {
-        return tree.has("Comment isn’t available", "Comment isn't available", "Comment is unavailable",
-            "Video unavailable", "Video isn’t available", "Video isn't available", "This video is unavailable", "This video is private", "Post unavailable",
-            "This post is currently set to private or has been removed.");
+        for (Node node : tree.nodes) {
+            if (!node.occupiesScreen()) continue;
+            for (String label : node.labels()) if (isUnavailableNotice(label)) return true;
+        }
+        return false;
+    }
+
+    static boolean isUnavailableNotice(String label) {
+        switch (lower(label)) {
+            case "comment isn’t available":
+            case "comment isn't available":
+            case "comment is unavailable":
+            case "video unavailable":
+            case "video isn’t available":
+            case "video isn't available":
+            case "this video is unavailable":
+            case "this video is private":
+            case "post unavailable":
+            case "this post is currently set to private or has been removed.":
+                return true;
+            default:
+                return false;
+        }
     }
 
     static boolean historyEntryUnavailable(Tree tree, Entry entry) {

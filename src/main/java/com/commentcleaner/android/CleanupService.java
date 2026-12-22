@@ -34,6 +34,9 @@ public final class CleanupService extends AccessibilityService {
     private static final long TICK = 270;
     private static final long ACTION_SETTLE = 600;
     private static final long INTERRUPT_GRACE = 20000;
+    private static final long UNAVAILABLE_PANEL_WAIT = 15000;
+    private static final long UNAVAILABLE_EMPTY_WAIT = 8000;
+    private static final long UNAVAILABLE_MATCH_WAIT = 12000;
     private enum Stage { NAVIGATE, HISTORY, OPEN, MENU, VERIFY, RETURN, VERIFY_HISTORY, REWIND }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -43,6 +46,7 @@ public final class CleanupService extends AccessibilityService {
     private UiRules.Entry target;
     private Stage stage;
     private long stageStarted, nextAction, interruptedAt;
+    private long panelShownAt, emptyShownAt;
     private int deleted, skipped, deletionLimit, beforeCount, findScrolls, returnBacks;
     private int holdAttempts, deleteAttempts, confirmationAttempts;
     private int navigationAttempts, sameScrolls, missingChecks;
@@ -86,12 +90,13 @@ public final class CleanupService extends AccessibilityService {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("diagnostic").apply();
     }
 
-    boolean startSaved(String displayName, String username, boolean retry) {
+    boolean startSaved(String displayName, String username, boolean retry, boolean sweepAll) {
         if (running) return false;
         CleanupSession saved = SessionStore.read(getSharedPreferences(PREFS, MODE_PRIVATE), displayName, username);
-        if (saved == null || (retry ? !saved.hasRetryCandidates() : !saved.canResume())) return false;
+        if (saved == null || (!sweepAll && (retry ? !saved.hasManualRetryCandidates() : !saved.canResume()))) return false;
         saved.recoverPending();
-        if (retry) saved.beginRetry(true);
+        if (sweepAll) saved.beginSweep();
+        else if (retry) saved.beginRetry(true);
         else saved.rewindPending = true;
         startSession(displayName, username, saved);
         return running;
@@ -156,8 +161,7 @@ public final class CleanupService extends AccessibilityService {
                 String notice = UiRules.lower(value);
                 if (attemptedDelete && (notice.equals("deleted") || notice.equals("comment deleted")
                     || notice.equals("comment deleted successfully"))) deleteNotice = true;
-                if (stage == Stage.OPEN && (notice.equals("comment isn't available")
-                    || notice.equals("comment isn’t available") || notice.equals("comment is unavailable"))) {
+                if (stage == Stage.OPEN && UiRules.isUnavailableNotice(notice)) {
                     unavailableNotice = true;
                 }
             }
@@ -369,7 +373,7 @@ public final class CleanupService extends AccessibilityService {
             setStatus("Waiting for the history list to refresh…");
             return;
         }
-        if (session.retryPass && !session.hasUntriedRetryCandidates()) {
+        if (session.retryPass && !session.sweepAll && !session.hasUntriedRetryCandidates()) {
             finish("Finished the retry pass.");
             return;
         }
@@ -379,7 +383,8 @@ public final class CleanupService extends AccessibilityService {
             boolean lockedPost = UiRules.historyEntryUnavailable(t, entry);
             beforeCount = countKey(entries, entry.key);
             deleteNotice = false;
-            unavailableNotice = false;
+            unavailableNotice = lockedPost;
+            panelShownAt = emptyShownAt = 0;
             attemptedDelete = false;
             commentGone = false;
             holdAttempts = 0;
@@ -428,7 +433,7 @@ public final class CleanupService extends AccessibilityService {
         if (!session.retryPass && session.hasUntriedRetryCandidates()) {
             session.beginRetry(false);
             resetScrolling();
-            transition(Stage.REWIND, "Retrying unverified comments once…", 450);
+            transition(Stage.REWIND, "Retrying skipped comments once…", 450);
             persist();
         } else {
             session.finishRetry();
@@ -455,7 +460,7 @@ public final class CleanupService extends AccessibilityService {
         if (sameScrolls >= 2) {
             session.rewindPending = false;
             resetScrolling();
-            transition(Stage.HISTORY, session.retryPass ? "Checking previously unverified comments…" : "Continuing the saved cleanup…", 350);
+            transition(Stage.HISTORY, session.retryPass ? "Checking skipped and remaining comments…" : "Continuing the saved cleanup…", 350);
             persist();
             return;
         }
@@ -496,11 +501,25 @@ public final class CleanupService extends AccessibilityService {
             return;
         }
         boolean panelVisible = UiRules.commentsPanel(t);
-        boolean postUnavailable = unavailableNotice || UiRules.unavailableComment(t);
-        if (elapsed() >= 2000 && UiRules.emptyCommentPanel(t)) {
-            skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "TikTok opened the comment sheet, but the comment is missing.");
+        unavailableNotice |= UiRules.unavailableComment(t) || UiRules.readOnlyCommentsPanel(t);
+        long time = now();
+        if (elapsed() > 35000) {
+            remember(snap, "The comment sheet never stabilized");
+            skipAndReturn("TikTok's comment sheet did not stabilize. Skipping it for retry.");
             return;
         }
+        if (panelVisible && panelShownAt == 0) panelShownAt = time;
+        if (UiRules.emptyCommentPanel(t)) {
+            if (emptyShownAt == 0) emptyShownAt = time;
+            long stableEmptyWait = unavailableNotice ? UNAVAILABLE_EMPTY_WAIT : 4000;
+            if (time - emptyShownAt >= stableEmptyWait) {
+                skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "The comment sheet stayed empty while waiting for TikTok to load it.");
+            } else {
+                setStatus("Waiting to see if the missing comment loads…");
+            }
+            return;
+        }
+        emptyShownAt = 0;
         if (!panelVisible) {
             UiRules.Node button = UiRules.commentsButton(t);
             if (button != null && findScrolls == 0 && elapsed() > 900) {
@@ -509,13 +528,17 @@ public final class CleanupService extends AccessibilityService {
                 settle();
                 return;
             }
-            // Give TikTok time to open the read-only comment sheet even if
-            // a private or removed video is reported immediately.
-            if (postUnavailable && button == null && elapsed() >= 3200) {
-                skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "TikTok did not expose a comment sheet for this unavailable post.");
+            // TikTok can show an unavailable notice before the comment sheet
+            // arrives. Keep checking after that notice disappears.
+            if (unavailableNotice) {
+                if (elapsed() >= UNAVAILABLE_PANEL_WAIT) {
+                    skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "TikTok did not expose a comment sheet after waiting for the unavailable post.");
+                } else {
+                    setStatus("Waiting for the unavailable post's comment sheet…");
+                }
                 return;
             }
-        } else if (elapsed() > 2800 && findScrolls < 4) {
+        } else if (time - panelShownAt > 2800 && findScrolls < 4) {
             UiRules.Node header = UiRules.commentsHeader(t);
             int panelTop = header == null ? t.height / 3 : header.bottom;
             findScrolls++;
@@ -523,11 +546,13 @@ public final class CleanupService extends AccessibilityService {
             nextAction = now() + 950;
             return;
         }
-        if (elapsed() > 11500) {
+        boolean searchExpired = unavailableNotice && panelShownAt > 0
+            ? time - panelShownAt > UNAVAILABLE_MATCH_WAIT : elapsed() > 11500;
+        if (searchExpired) {
             remember(snap, "Comment or its author was not readable on the post");
             skipAndReturn("Could not verify the comment and its owner. Skipping it.");
         } else {
-            setStatus(postUnavailable ? "Checking whether your comment is still available…"
+            setStatus(unavailableNotice ? "Checking whether your comment is still available…"
                 : "Finding the exact comment from your history…");
         }
     }
@@ -935,7 +960,7 @@ public final class CleanupService extends AccessibilityService {
         // Retained only on-device. The user can explicitly copy this snapshot
         // from the app if they want to share it for troubleshooting.
         UiRules.Tree t = snapshot.tree;
-        StringBuilder detail = new StringBuilder("Comment Cleanup 1.6\n");
+        StringBuilder detail = new StringBuilder("Comment Cleanup 1.7\n");
         detail.append(reason).append("\nStage: ").append(stage)
             .append(" · Delete attempts: ").append(deleteAttempts)
             .append(" · Long-press attempts: ").append(holdAttempts)

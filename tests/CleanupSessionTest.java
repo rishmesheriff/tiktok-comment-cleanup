@@ -26,7 +26,7 @@ public final class CleanupSessionTest {
         check(saved.skips.get(unicodeKey).body.equals("🙂\nSample comment"), "Skip text and Unicode survive serialization");
         check(CleanupSession.decode(encoded, "handle:someoneelse") == null, "Another account cannot restore this session");
         check(!saved.shouldVisit(unicodeKey) && !saved.shouldVisit("manual"), "Missing and manual entries stay deferred across restart");
-        CleanupSession migrated = CleanupSession.decode(encoded.replace("schema=2", "schema=1"), account);
+        CleanupSession migrated = CleanupSession.decode(encoded.replace("schema=3", "schema=2"), account);
         check(migrated != null && migrated.skips.get(unicodeKey).reason == CleanupSession.Reason.UNVERIFIED,
             "Old unavailable skips are eligible for a fresh check after upgrading");
         check(migrated.skips.get("manual").reason == CleanupSession.Reason.MANUAL && migrated.skipped() == 3,
@@ -34,14 +34,34 @@ public final class CleanupSessionTest {
         migrated.beginRetry(true);
         check(migrated.shouldVisit(unicodeKey) && !migrated.shouldVisit("manual"),
             "An explicit retry can recover an old locked-post comment without revisiting manual skips");
+        CleanupSession old = CleanupSession.decode(encoded.replace("schema=3", "schema=1"), account);
+        check(old != null && old.skips.get(unicodeKey).reason == CleanupSession.Reason.UNVERIFIED,
+            "Version 1 journals can still be upgraded directly");
+        CleanupSession retryUnavailable = CleanupSession.decode(encoded, account);
+        check(retryUnavailable.manualRetryCount() == 2, "Explicit retry includes unavailable and unverified records");
+        retryUnavailable.beginRetry(true);
+        check(retryUnavailable.shouldVisit(unicodeKey) && !retryUnavailable.shouldVisit("manual"),
+            "Explicit retry can revisit newer unavailable records and respects manual skips");
+        retryUnavailable.skip(unicodeKey, "Still missing", "Jan 9", CleanupSession.Reason.UNAVAILABLE, "No sheet");
+        retryUnavailable = CleanupSession.decode(retryUnavailable.encode(), account);
+        check(!retryUnavailable.shouldVisit(unicodeKey) && retryUnavailable.skips.get(unicodeKey).reason == CleanupSession.Reason.UNAVAILABLE,
+            "Current-version unavailable skips stay recorded until an explicit retry");
         saved.beginRetry(false);
         check(saved.retryPass && saved.rewindPending && saved.shouldVisit("retry"), "A retry pass reopens history and targets unverified entries");
-        check(!saved.shouldVisit(unicodeKey) && !saved.shouldVisit("manual") && !saved.shouldVisit("new"), "Retry mode does not visit missing, manual or unrelated entries");
+        check(saved.shouldVisit(unicodeKey) && !saved.shouldVisit("manual") && !saved.shouldVisit("new"), "Retry mode revisits unavailable entries but excludes manual and unrelated entries");
         saved.skip("retry", "Please retry", "Jan 8", CleanupSession.Reason.UNVERIFIED, "Still unverified");
         check(saved.skipped() == 3 && !saved.shouldVisit("retry"), "A failed retry is recorded once and is not retried infinitely");
+        CleanupSession sweep = CleanupSession.decode(saved.encode(), account);
+        sweep.beginSweep();
+        check(sweep.shouldVisit("new") && sweep.shouldVisit(unicodeKey) && !sweep.shouldVisit("manual"),
+            "A full sweep revisits deferred and previously unseen entries while retaining deliberate skips");
+        sweep = CleanupSession.decode(sweep.encode(), account);
+        check(sweep.sweepAll && sweep.shouldVisit("new"), "A full sweep survives a restart");
         saved.completed = true;
         saved.beginRetry(true);
         check(!saved.completed && saved.limit == 0 && saved.shouldVisit("retry"), "Explicit retry re-enables previously unverified entries without a stale limit");
+        check(saved.shouldVisit(unicodeKey), "Explicit retry includes a previously unavailable entry");
+        saved.skip(unicodeKey, "🙂\nSample comment", "Jan 9", CleanupSession.Reason.UNAVAILABLE, "Still missing");
         saved.verified("retry");
         check(saved.deleted == 2 && saved.skipped() == 2 && !saved.hasRetryCandidates(), "A successful retry resolves its skip and increments verified progress");
         saved.requestDeletion("pending", "Pending entry", "Jan 6");

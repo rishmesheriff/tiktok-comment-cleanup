@@ -224,6 +224,31 @@ public final class UiRulesTest {
         check(UiRules.commentsPanel(tree(blankVideo)), "A count and adjacent Close control identify the read-only comment sheet");
         check(UiRules.findComment(tree(blankVideo), ACCOUNT, entries.get(0)) != null,
             "An owned flat comment with a date can be matched on a blank video without Reply or input controls");
+
+        UiRules.Node stickerOnlyPanel = root();
+        stickerOnlyPanel.add(node("1 comment", 140, 250, 80, 31));
+        stickerOnlyPanel.add(node("", "Close", "android.widget.ImageView", 325, 250, 25, 30, true, false, false));
+        UiRules.Node stickerRow = group(282, 182, false);
+        stickerRow.add(node("Sample Name", 55, 290, 150, 20));
+        stickerRow.add(node("", "", "android.widget.ImageView", 55, 314, 115, 115, true, true, false));
+        UiRules.Node stickerDate = node("06-13", 55, 435, 55, 20);
+        stickerRow.add(stickerDate);
+        stickerOnlyPanel.add(stickerRow);
+        UiRules.Entry sticker = new UiRules.Entry("[Sticker]", "Jun 13", null, null);
+        UiRules.Comment stickerMatch = UiRules.findComment(tree(stickerOnlyPanel), ACCOUNT, sticker);
+        check(stickerMatch != null && stickerMatch.body == stickerDate,
+            "An owned sticker with a matching date is long-pressed on its date rather than its image");
+        check(UiRules.findComment(tree(stickerOnlyPanel), ACCOUNT, new UiRules.Entry("[Sticker]", "Jun 14", null, null)) == null,
+            "A sticker with a different posting date is rejected");
+        check(UiRules.findComment(tree(stickerOnlyPanel), new UiRules.Account("Other user", "other"), sticker) == null,
+            "A sticker owned by another author is rejected");
+        UiRules.Node secondSticker = group(480, 182, false);
+        secondSticker.add(node("Sample Name", 55, 488, 150, 20));
+        secondSticker.add(node("", "", "android.widget.ImageView", 55, 512, 115, 115, true, true, false));
+        secondSticker.add(node("06-13", 55, 633, 55, 20));
+        stickerOnlyPanel.add(secondSticker);
+        check(UiRules.findComment(tree(stickerOnlyPanel), ACCOUNT, sticker) == null,
+            "Two matching stickers on the same date are treated as ambiguous");
         UiRules.Node wrongBlank = root();
         wrongBlank.add(node("1 comment", 140, 250, 80, 31));
         wrongBlank.add(node("", "Close", "android.widget.ImageView", 325, 250, 25, 30, true, false, false));

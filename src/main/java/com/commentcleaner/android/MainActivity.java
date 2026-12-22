@@ -68,7 +68,7 @@ public final class MainActivity extends Activity {
     private boolean showingGuide, fieldsLocked, initializingFields;
     private String cachedSessionKey = "", cachedSessionValue = "";
     private CleanupSession cachedSession;
-    private enum RunChoice { NEXT_100, ALL, RESUME, RETRY }
+    private enum RunChoice { NEXT_100, ALL, RESUME, RETRY, SWEEP }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -154,7 +154,7 @@ public final class MainActivity extends Activity {
         title.setLetterSpacing(-.028f);
         brand.addView(title);
         brand.addView(text("Manage your TikTok comments", 12, MUTED, false));
-        TextView version = text("v1.6", 12, GREEN, true);
+        TextView version = text("v1.7", 12, GREEN, true);
         version.setGravity(Gravity.CENTER);
         version.setPadding(dp(9), dp(5), dp(9), dp(5));
         version.setBackground(shape(PALE, PALE, 9));
@@ -420,7 +420,7 @@ public final class MainActivity extends Activity {
             "Pause temporarily stops the automation. Return to TikTok and tap Resume. If a brief notification interrupts a run, cleanup waits for TikTok to return before safely reopening Comment history.",
             "Skip moves past the comment currently being checked. Stop saves this account’s unfinished session. You can resume it from the Cleanup screen even after the app restarts.",
             "Review skipped comments shows the reason for each skip. The app checks locked or unavailable posts for comments that are still visible, including comment sheets with no video or Reply button.",
-            "After the first pass, the app retries unverified entries once. Older unavailable entries saved by version 1.5 are eligible for another check. You can request a targeted retry from the report."), margin(0, 0, 0, 13));
+            "The app waits for comments to load on unavailable posts, then retries skipped entries once. Review skipped comments and choose Retry skipped to check those entries again, or Check all remaining to include any new history entries."), margin(0, 0, 0, 13));
 
         LinearLayout debug = guideCard("7", "Troubleshooting", "Optional USB debugging for support",
             "If the counter does not move, verify the selected TikTok account, display name, English language and Accessibility connection. Check that Comment history is open.",
@@ -585,8 +585,9 @@ public final class MainActivity extends Activity {
             .setTitle("Skipped comments (" + run.skipped() + ")")
             .setView(content)
             .setNegativeButton("Close", null);
-        if (!active && run.hasRetryCandidates()) {
-            report.setPositiveButton("Retry unverified", (dialog, which) -> requestRetry());
+        if (!active && run.hasManualRetryCandidates()) {
+            report.setPositiveButton("Retry skipped", (dialog, which) -> requestRetry(false));
+            report.setNeutralButton("Check all remaining", (dialog, which) -> requestRetry(true));
         }
         AlertDialog dialog = report.create();
         list.setOnItemClickListener((parent, view, i, id) -> {
@@ -597,19 +598,21 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void requestRetry() {
+    private void requestRetry(boolean sweepAll) {
         if (CleanupService.get() == null) { openAccessibility(); return; }
         saveAccount(false);
         CleanupSession run = selectedSession();
-        if (run == null || !run.hasRetryCandidates()) return;
+        if (run == null || !run.hasManualRetryCandidates()) return;
         String display = displayName.getText().toString().trim();
         String handle = cleanHandle(username.getText().toString());
-        int retryCount = run.count(CleanupSession.Reason.UNVERIFIED);
-        new AlertDialog.Builder(this).setTitle("Retry unverified comments?")
-            .setMessage("Retry " + retryCount + (retryCount == 1 ? " unverified entry" : " unverified entries")
-                + " for this account. Unavailable posts and manual skips will remain recorded.")
+        int retryCount = run.manualRetryCount();
+        new AlertDialog.Builder(this).setTitle(sweepAll ? "Check all remaining comments?" : "Retry skipped comments?")
+            .setMessage(sweepAll ? "Recheck all remaining history entries for this account, including " + retryCount
+                + " saved skips. Previously confirmed deletions stay in your total. Comments you manually skipped will be left alone."
+                : "Recheck " + retryCount + (retryCount == 1 ? " skipped entry" : " skipped entries")
+                    + " for this account, including unavailable posts. Comments you manually skipped will be left alone.")
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Retry", (dialog, which) -> chooseTikTok(display, handle, RunChoice.RETRY)).show();
+            .setPositiveButton("Start", (dialog, which) -> chooseTikTok(display, handle, sweepAll ? RunChoice.SWEEP : RunChoice.RETRY)).show();
     }
 
     private void chooseTikTok(String display, String handle, RunChoice choice) {
@@ -641,8 +644,8 @@ public final class MainActivity extends Activity {
     private void launchCleanup(String display, String handle, RunChoice choice, Intent launch) {
         CleanupService service = CleanupService.get();
         if (service == null) return;
-        if (choice == RunChoice.RESUME || choice == RunChoice.RETRY) {
-            if (!service.startSaved(display, handle, choice == RunChoice.RETRY)) {
+        if (choice == RunChoice.RESUME || choice == RunChoice.RETRY || choice == RunChoice.SWEEP) {
+            if (!service.startSaved(display, handle, choice == RunChoice.RETRY, choice == RunChoice.SWEEP)) {
                 Toast.makeText(this, "The saved cleanup is no longer available.", Toast.LENGTH_LONG).show();
                 updateStatus();
                 return;

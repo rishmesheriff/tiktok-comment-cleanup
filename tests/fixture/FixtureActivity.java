@@ -4,10 +4,13 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,12 +31,14 @@ public class FixtureActivity extends Activity {
     private static final String BLANK_VIDEO_COMMENT = "Still visible on a locked post";
     private static final String BLANK_FLAT_COMMENT = "Still visible without reply controls";
     private static final String EMPTY_SHEET_COMMENT = "Comment no longer accessible";
+    private static final String STICKER_COMMENT = "[Sticker]";
     private static final List<String> INITIAL = Arrays.asList("test first", "100", "🥰", LONG_COMMENT,
-        BLANK_VIDEO_COMMENT, BLANK_FLAT_COMMENT, UNAVAILABLE_COMMENT, EMPTY_SHEET_COMMENT, RETRY_COMMENT);
+        BLANK_VIDEO_COMMENT, BLANK_FLAT_COMMENT, STICKER_COMMENT, UNAVAILABLE_COMMENT, EMPTY_SHEET_COMMENT, RETRY_COMMENT);
     private final List<String> comments = new ArrayList<>(INITIAL);
     private final int initialCount = INITIAL.size();
     private String selected;
     private boolean video;
+    private int openGeneration;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -42,6 +47,7 @@ public class FixtureActivity extends Activity {
     }
 
     private void showHistory() {
+        openGeneration++;
         video = false;
         selected = null;
         LinearLayout page = base();
@@ -79,11 +85,29 @@ public class FixtureActivity extends Activity {
     }
 
     private void showVideo(String comment) {
+        int generation = ++openGeneration;
         video = true;
         selected = comment;
         LinearLayout page = base();
+        if (comments.contains(comment) && (BLANK_VIDEO_COMMENT.equals(comment) || BLANK_FLAT_COMMENT.equals(comment))) {
+            if (BLANK_VIDEO_COMMENT.equals(comment)) {
+                page.addView(text("Post unavailable", 21));
+                page.addView(text("This post is currently set to private or has been removed.", 17));
+                setContentView(page);
+                Log.i("CleanupFixture", "Waiting 5.5 seconds for unavailable post's comment sheet");
+            } else {
+                showReadOnlySheet(comment, page, true);
+                Log.i("CleanupFixture", "Waiting 5.5 seconds for temporarily empty sheet");
+            }
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (video && openGeneration == generation && comment.equals(selected)) {
+                    showReadOnlySheet(comment, base());
+                }
+            }, 5500);
+            return;
+        }
         if (BLANK_VIDEO_COMMENT.equals(comment) || BLANK_FLAT_COMMENT.equals(comment)
-            || EMPTY_SHEET_COMMENT.equals(comment)) {
+            || EMPTY_SHEET_COMMENT.equals(comment) || STICKER_COMMENT.equals(comment)) {
             showReadOnlySheet(comment, page);
             return;
         }
@@ -127,6 +151,10 @@ public class FixtureActivity extends Activity {
     }
 
     private void showReadOnlySheet(String comment, LinearLayout page) {
+        showReadOnlySheet(comment, page, false);
+    }
+
+    private void showReadOnlySheet(String comment, LinearLayout page, boolean temporaryEmpty) {
         page.addView(text("Video isn't available", 17));
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(100)));
         LinearLayout header = new LinearLayout(this);
@@ -140,8 +168,27 @@ public class FixtureActivity extends Activity {
         close.setOnClickListener(v -> showHistory());
         header.addView(close, new LinearLayout.LayoutParams(dp(44), dp(40)));
         page.addView(header);
-        if (EMPTY_SHEET_COMMENT.equals(comment) || !comments.contains(comment)) {
+        if (temporaryEmpty || EMPTY_SHEET_COMMENT.equals(comment) || !comments.contains(comment)) {
             page.addView(text("Be the first to comment on this video", 16));
+        } else if (STICKER_COMMENT.equals(comment)) {
+            LinearLayout sticker = base();
+            sticker.setPadding(dp(10), dp(5), dp(10), dp(5));
+            sticker.addView(text(ACCOUNT, 15));
+            ImageView image = new ImageView(this);
+            image.setImageResource(android.R.drawable.ic_dialog_email);
+            image.setOnLongClickListener(v -> {
+                Log.e("CleanupFixture", "ERROR: sticker image was long-pressed instead of its date");
+                new AlertDialog.Builder(this).setItems(new String[] {"Save sticker", "Add to set"}, (d, i) -> {}).show();
+                return true;
+            });
+            sticker.addView(image, new LinearLayout.LayoutParams(dp(100), dp(100)));
+            TextView date = text("01-09", 13);
+            date.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this).setItems(new String[] {"Delete"}, (d, i) -> removeComment(comment)).show();
+                return true;
+            });
+            sticker.addView(date);
+            page.addView(sticker);
         } else if (BLANK_FLAT_COMMENT.equals(comment)) {
             page.addView(commentRow("Other Person", comment, false, true));
             LinearLayout own = commentRow(ACCOUNT, comment, true, true);

@@ -41,7 +41,7 @@ final class CleanupSession {
     final String accountKey;
     final Map<String, SkippedEntry> skips = new LinkedHashMap<>();
     int deleted, limit;
-    boolean completed, retryPass, rewindPending;
+    boolean completed, retryPass, rewindPending, sweepAll;
     String status = "Ready to start.";
     String pendingKey = "", pendingBody = "", pendingDate = "";
 
@@ -70,29 +70,45 @@ final class CleanupSession {
     boolean shouldVisit(String key) {
         SkippedEntry previous = skips.get(key);
         if (!retryPass) return previous == null;
-        return previous != null && previous.reason == Reason.UNVERIFIED && !previous.retried;
+        if (previous == null) return sweepAll;
+        return previous.reason != Reason.MANUAL && !previous.retried;
     }
 
     boolean hasRetryCandidates() { return count(Reason.UNVERIFIED) > 0; }
 
+    int manualRetryCount() { return count(Reason.UNVERIFIED) + count(Reason.UNAVAILABLE); }
+
+    boolean hasManualRetryCandidates() { return manualRetryCount() > 0; }
+
     boolean hasUntriedRetryCandidates() {
         for (SkippedEntry entry : skips.values()) {
-            if (entry.reason == Reason.UNVERIFIED && !entry.retried) return true;
+            if (entry.reason != Reason.MANUAL && !entry.retried) return true;
         }
         return false;
     }
 
     void beginRetry(boolean manual) {
         retryPass = true;
+        sweepAll = false;
         rewindPending = true;
         completed = false;
         if (manual) {
             limit = 0;
             for (Map.Entry<String, SkippedEntry> record : skips.entrySet()) {
                 SkippedEntry entry = record.getValue();
-                if (entry.reason == Reason.UNVERIFIED) record.setValue(entry.withRetry(false, entry.detail));
+                if (entry.reason != Reason.MANUAL) record.setValue(entry.withRetry(false, entry.detail));
             }
         }
+    }
+
+    void beginSweep() {
+        beginRetry(true);
+        sweepAll = true;
+    }
+
+    private static SkippedEntry recheckUnavailable(SkippedEntry entry) {
+        return new SkippedEntry(entry.key, entry.body, entry.date, Reason.UNVERIFIED,
+            "Previously marked unavailable; checking for a comment sheet that may load later. Previous result: " + entry.detail, false);
     }
 
     void skip(String key, String body, String date, Reason reason, String detail) {
@@ -124,7 +140,7 @@ final class CleanupSession {
         if (!retryPass) return;
         for (Map.Entry<String, SkippedEntry> record : skips.entrySet()) {
             SkippedEntry entry = record.getValue();
-            if (entry.reason == Reason.UNVERIFIED && !entry.retried) {
+            if (entry.reason != Reason.MANUAL && !entry.retried) {
                 String message = entry.detail.startsWith("Entry was not found during the retry pass.") ? entry.detail
                     : "Entry was not found during the retry pass. Previous result: " + entry.detail;
                 record.setValue(entry.withRetry(true, message));
@@ -135,12 +151,13 @@ final class CleanupSession {
 
     String encode() {
         Properties properties = new Properties();
-        properties.setProperty("schema", "2");
+        properties.setProperty("schema", "3");
         properties.setProperty("account", accountKey);
         properties.setProperty("deleted", Integer.toString(deleted));
         properties.setProperty("limit", Integer.toString(limit));
         properties.setProperty("completed", Boolean.toString(completed));
         properties.setProperty("retryPass", Boolean.toString(retryPass));
+        properties.setProperty("sweepAll", Boolean.toString(sweepAll));
         properties.setProperty("rewindPending", Boolean.toString(rewindPending));
         properties.setProperty("status", status);
         properties.setProperty("pending.key", pendingKey);
@@ -174,12 +191,13 @@ final class CleanupSession {
             Properties properties = new Properties();
             properties.load(new ByteArrayInputStream(encoded.getBytes(StandardCharsets.ISO_8859_1)));
             String schema = properties.getProperty("schema");
-            boolean previousVersion = "1".equals(schema);
-            if ((!previousVersion && !"2".equals(schema)) || !accountKey.equals(properties.getProperty("account"))) return null;
+            boolean previousVersion = "1".equals(schema) || "2".equals(schema);
+            if ((!previousVersion && !"3".equals(schema)) || !accountKey.equals(properties.getProperty("account"))) return null;
             CleanupSession session = new CleanupSession(accountKey, Integer.parseInt(properties.getProperty("limit", "0")));
             session.deleted = Math.max(0, Integer.parseInt(properties.getProperty("deleted", "0")));
             session.completed = Boolean.parseBoolean(properties.getProperty("completed"));
             session.retryPass = Boolean.parseBoolean(properties.getProperty("retryPass"));
+            session.sweepAll = Boolean.parseBoolean(properties.getProperty("sweepAll"));
             session.rewindPending = Boolean.parseBoolean(properties.getProperty("rewindPending"));
             session.status = properties.getProperty("status", "Ready to start.");
             session.pendingKey = properties.getProperty("pending.key", "");
@@ -196,13 +214,9 @@ final class CleanupSession {
                 // Earlier versions could mark a locked post unavailable before
                 // checking its read-only comment sheet. Revisit those records
                 // exactly once with the new matching rules, preserving the reason.
-                if (previousVersion && reason == Reason.UNAVAILABLE) {
-                    reason = Reason.UNVERIFIED;
-                    detail = "Previously marked unavailable; the comment may still be accessible. Previous result: " + detail;
-                    retried = false;
-                }
-                session.skips.put(key, new SkippedEntry(key, properties.getProperty(prefix + "body", ""),
-                    properties.getProperty(prefix + "date", ""), reason, detail, retried));
+                SkippedEntry entry = new SkippedEntry(key, properties.getProperty(prefix + "body", ""),
+                    properties.getProperty(prefix + "date", ""), reason, detail, retried);
+                session.skips.put(key, previousVersion && reason == Reason.UNAVAILABLE ? recheckUnavailable(entry) : entry);
             }
             return session;
         } catch (IOException | RuntimeException invalid) {

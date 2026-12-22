@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7
+
+- Wait up to 15 seconds for a comment sheet to appear after an unavailable-post indicator, including indicators that disappear during loading.
+- Recheck initially empty read-only sheets for eight seconds and give late-arriving sheets additional time for matching.
+- Recognize sticker-only comments from a unique owned sticker row and matching posting date. Use its date to open the comment's Delete menu.
+- Revisit unavailable and unverified entries during automatic and explicit retries. Check all remaining additionally includes any other history entries and retains verified progress.
+- Migrate v1.5 and v1.6 unavailable records for another check and preserve earlier deletion counts and manual skips.
+- Exercise delayed unavailable-post sheets and temporarily empty sheets in the synthetic Android test fixture.
+
 ## v1.6
 
 - Open locked history entries and check for visible comments even if the associated video or post is unavailable.
