@@ -154,7 +154,7 @@ public final class MainActivity extends Activity {
         title.setLetterSpacing(-.028f);
         brand.addView(title);
         brand.addView(text("Manage your TikTok comments", 12, MUTED, false));
-        TextView version = text("v1.7", 12, GREEN, true);
+        TextView version = text("v1.8", 12, GREEN, true);
         version.setGravity(Gravity.CENTER);
         version.setPadding(dp(9), dp(5), dp(9), dp(5));
         version.setBackground(shape(PALE, PALE, 9));
@@ -420,7 +420,7 @@ public final class MainActivity extends Activity {
             "Pause temporarily stops the automation. Return to TikTok and tap Resume. If a brief notification interrupts a run, cleanup waits for TikTok to return before safely reopening Comment history.",
             "Skip moves past the comment currently being checked. Stop saves this account’s unfinished session. You can resume it from the Cleanup screen even after the app restarts.",
             "Review skipped comments shows the reason for each skip. The app checks locked or unavailable posts for comments that are still visible, including comment sheets with no video or Reply button.",
-            "The app waits for comments to load on unavailable posts, then retries skipped entries once. Review skipped comments and choose Retry skipped to check those entries again, or Check all remaining to include any new history entries."), margin(0, 0, 0, 13));
+            "The app waits for comments to load on unavailable posts and retries skipped entries. An unlimited cleanup checks history again while new deletions are found. Review skipped comments to retry those entries or check all remaining."), margin(0, 0, 0, 13));
 
         LinearLayout debug = guideCard("7", "Troubleshooting", "Optional USB debugging for support",
             "If the counter does not move, verify the selected TikTok account, display name, English language and Accessibility connection. Check that Comment history is open.",

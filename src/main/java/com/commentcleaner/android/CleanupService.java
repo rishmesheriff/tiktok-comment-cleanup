@@ -53,7 +53,7 @@ public final class CleanupService extends AccessibilityService {
     private boolean running, paused, sawHistory, deleteNotice, commentGone, attemptedDelete;
     private boolean deleteVisibleBeforeHold;
     private boolean unavailableNotice;
-    private boolean startedInTikTok, gesturePending, scrollPending, recoverWhenVisible;
+    private boolean startedInTikTok, gesturePending, scrollPending, recoverWhenVisible, rewindBackAttempted;
     private String historySignature = "", lastNavSignature = "";
     private String beforeMenuSignature = "", deleteMenuSignature = "", lastDiagnostic = "";
     private String status = "Ready";
@@ -126,6 +126,7 @@ public final class CleanupService extends AccessibilityService {
         gesturePending = false;
         sameScrolls = 0;
         scrollPending = false;
+        rewindBackAttempted = false;
         navigationAttempts = 0;
         lastNavSignature = "";
         stage = Stage.NAVIGATE;
@@ -416,7 +417,7 @@ public final class CleanupService extends AccessibilityService {
             else sameScrolls = 0;
             scrollPending = false;
         }
-        if (sameScrolls >= 2) {
+        if (sameScrolls >= 4) {
             completeHistoryPass();
             return;
         }
@@ -430,10 +431,19 @@ public final class CleanupService extends AccessibilityService {
     }
 
     private void completeHistoryPass() {
-        if (!session.retryPass && session.hasUntriedRetryCandidates()) {
+        boolean needsAnotherPass = session.repeatSweepAfterProgress();
+        if (!session.retryPass && session.limit == 0 && (session.deleted > 0 || session.hasUntriedRetryCandidates())) {
+            session.beginAutomaticSweep();
+            needsAnotherPass = true;
+        } else if (!session.retryPass && session.hasUntriedRetryCandidates()) {
             session.beginRetry(false);
+            needsAnotherPass = true;
+        }
+        if (needsAnotherPass) {
+            rewindBackAttempted = false;
             resetScrolling();
-            transition(Stage.REWIND, "Retrying skipped comments once…", 450);
+            transition(Stage.REWIND, session.sweepAll ? "Checking history again for remaining comments…"
+                : "Retrying skipped comments once…", 450);
             persist();
         } else {
             session.finishRetry();
@@ -448,6 +458,15 @@ public final class CleanupService extends AccessibilityService {
             return;
         }
         if (UiRules.emptyHistory(tree)) { session.finishRetry(); finish("Finished. TikTok shows an empty comment history."); return; }
+        if (!rewindBackAttempted) {
+            rewindBackAttempted = true;
+            UiRules.Node back = tree.topLabel("Back", "Go back");
+            if (back != null && back.cx() < tree.width / 4 && tap(snap, back, null)) {
+                resetScrolling();
+                transition(Stage.NAVIGATE, "Reopening Comment history from the beginning…", 650);
+                return;
+            }
+        }
         if (UiRules.historyEntries(tree, account).isEmpty()) {
             if (elapsed() > 12000) pauseFor("Paused. Comment history did not load for the retry pass.");
             return;
@@ -960,7 +979,7 @@ public final class CleanupService extends AccessibilityService {
         // Retained only on-device. The user can explicitly copy this snapshot
         // from the app if they want to share it for troubleshooting.
         UiRules.Tree t = snapshot.tree;
-        StringBuilder detail = new StringBuilder("Comment Cleanup 1.7\n");
+        StringBuilder detail = new StringBuilder("Comment Cleanup 1.8\n");
         detail.append(reason).append("\nStage: ").append(stage)
             .append(" · Delete attempts: ").append(deleteAttempts)
             .append(" · Long-press attempts: ").append(holdAttempts)

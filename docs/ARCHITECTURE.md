@@ -21,7 +21,7 @@ flowchart TD
     A[Confirm account and run limit] --> B[Open Comment history]
     B --> C{Owned history entry available?}
     C -->|Yes| D[Open its post and comment sheet]
-    C -->|No more entries| R{Unverified first-pass entries?}
+    C -->|No more entries| R{More retry or sweep work?}
     D --> E{Author and text verified?}
     E -->|Yes| F[Long-press and locate Delete]
     E -->|No| H[Record skip]
@@ -32,7 +32,7 @@ flowchart TD
     I --> K{Requested limit reached?}
     K -->|No| B
     K -->|Yes| J
-    R -->|Yes| T[Rewind history for one targeted retry]
+    R -->|Yes| T[Rewind history for retry or another sweep]
     T --> B
     R -->|No| J[Finish]
 ```
@@ -49,7 +49,7 @@ Sticker-only entries appear as `[Sticker]` in history. When the corresponding co
 
 Each account journal stores confirmed deletions, the requested limit, unresolved skips, the current retry pass, and any pending deletion checkpoint. A deletion is checkpointed before activating its Delete control and cleared after verified deletion or a recorded skip. An incomplete session is resumed explicitly from the dashboard. If its process was terminated with a pending deletion, that entry is treated as unverified until it can be reviewed again.
 
-The first history pass skips entries already in the journal. When it reaches the end, an extra pass is made over eligible unavailable and unverified entries. Each is attempted once in that pass. The retry result is stored in the same journal, and a verified deletion resolves the corresponding skip. The report supports Retry skipped as well as Check all remaining, which also visits history entries outside the journal. Both respect manual skips. The history key uses comment body and displayed posting date, so identical text posted on the same date may remain ambiguous when TikTok does not expose a unique identifier.
+The first history pass skips entries already in the journal. When it reaches the end, an extra pass is made over eligible unavailable and unverified entries. An unlimited run also sweeps other visible history entries and repeats the sweep whenever the preceding pass confirms more deletions. Each follow-up checks unverified entries and skips unavailable entries already retried. This captures new entries exposed by pagination changes and stops when a complete pass finds no new deletions. The retry result is stored in the same journal, and a verified deletion resolves the corresponding skip. The report supports Retry skipped as well as Check all remaining, which also visits history entries outside the journal. Both respect manual skips. The history key uses comment body and displayed posting date, so identical text posted on the same date may remain ambiguous when TikTok does not expose a unique identifier.
 
 On upgrade from v1.5 or v1.6, unavailable records are migrated to the unverified category for another check with the delayed-sheet handling in v1.7. The existing session count and manual skips are preserved, and the original reason remains visible in the review dialog.
 

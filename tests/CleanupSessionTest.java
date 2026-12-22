@@ -57,6 +57,19 @@ public final class CleanupSessionTest {
             "A full sweep revisits deferred and previously unseen entries while retaining deliberate skips");
         sweep = CleanupSession.decode(sweep.encode(), account);
         check(sweep.sweepAll && sweep.shouldVisit("new"), "A full sweep survives a restart");
+        sweep.skip("missing-in-sweep", "Missing", "Jan 9", CleanupSession.Reason.UNAVAILABLE, "Still unavailable");
+        check(!sweep.repeatSweepAfterProgress(), "A sweep with no deletions stops instead of retrying indefinitely");
+        sweep.verified("new");
+        sweep = CleanupSession.decode(sweep.encode(), account);
+        check(sweep.repeatSweepAfterProgress() && sweep.rewindPending && sweep.shouldVisit("another-new"),
+            "A productive sweep checks history again after restarting");
+        check(!sweep.shouldVisit("missing-in-sweep"), "Repeated sweeps respect already retried missing comments");
+        check(!sweep.repeatSweepAfterProgress(), "Repeated sweeps stop once no additional deletion is confirmed");
+        CleanupSession unlimited = new CleanupSession(account, 0);
+        unlimited.skip("missing", "Missing", "Jan 9", CleanupSession.Reason.UNAVAILABLE, "Unavailable");
+        unlimited.beginAutomaticSweep();
+        check(unlimited.sweepAll && unlimited.shouldVisit("missing") && unlimited.shouldVisit("new"),
+            "An unlimited first pass is followed by a sweep of skipped and newly visible entries");
         saved.completed = true;
         saved.beginRetry(true);
         check(!saved.completed && saved.limit == 0 && saved.shouldVisit("retry"), "Explicit retry re-enables previously unverified entries without a stale limit");

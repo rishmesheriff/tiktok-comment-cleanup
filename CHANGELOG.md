@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.8
+
+- Repeat unlimited history sweeps while verified deletion progress is made, recovering entries that appear after the history list refreshes.
+- Retain sweep progress across restarts, retry previously unverified entries after productive passes, and stop when a pass finds no additional deletions.
+- Require additional stable end-of-history observations and reopen history through its Back control when available.
+
 ## v1.7
 
 - Wait up to 15 seconds for a comment sheet to appear after an unavailable-post indicator, including indicators that disappear during loading.

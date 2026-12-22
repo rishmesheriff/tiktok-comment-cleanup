@@ -40,7 +40,7 @@ final class CleanupSession {
 
     final String accountKey;
     final Map<String, SkippedEntry> skips = new LinkedHashMap<>();
-    int deleted, limit;
+    int deleted, limit, sweepStartDeleted;
     boolean completed, retryPass, rewindPending, sweepAll;
     String status = "Ready to start.";
     String pendingKey = "", pendingBody = "", pendingDate = "";
@@ -104,6 +104,24 @@ final class CleanupSession {
     void beginSweep() {
         beginRetry(true);
         sweepAll = true;
+        sweepStartDeleted = deleted;
+    }
+
+    void beginAutomaticSweep() {
+        beginRetry(false);
+        sweepAll = true;
+        sweepStartDeleted = deleted;
+    }
+
+    boolean repeatSweepAfterProgress() {
+        if (!sweepAll || deleted <= sweepStartDeleted) return false;
+        sweepStartDeleted = deleted;
+        rewindPending = true;
+        for (Map.Entry<String, SkippedEntry> record : skips.entrySet()) {
+            SkippedEntry entry = record.getValue();
+            if (entry.reason == Reason.UNVERIFIED) record.setValue(entry.withRetry(false, entry.detail));
+        }
+        return true;
     }
 
     private static SkippedEntry recheckUnavailable(SkippedEntry entry) {
@@ -158,6 +176,7 @@ final class CleanupSession {
         properties.setProperty("completed", Boolean.toString(completed));
         properties.setProperty("retryPass", Boolean.toString(retryPass));
         properties.setProperty("sweepAll", Boolean.toString(sweepAll));
+        properties.setProperty("sweepStartDeleted", Integer.toString(sweepStartDeleted));
         properties.setProperty("rewindPending", Boolean.toString(rewindPending));
         properties.setProperty("status", status);
         properties.setProperty("pending.key", pendingKey);
@@ -198,6 +217,7 @@ final class CleanupSession {
             session.completed = Boolean.parseBoolean(properties.getProperty("completed"));
             session.retryPass = Boolean.parseBoolean(properties.getProperty("retryPass"));
             session.sweepAll = Boolean.parseBoolean(properties.getProperty("sweepAll"));
+            session.sweepStartDeleted = Integer.parseInt(properties.getProperty("sweepStartDeleted", Integer.toString(session.deleted)));
             session.rewindPending = Boolean.parseBoolean(properties.getProperty("rewindPending"));
             session.status = properties.getProperty("status", "Ready to start.");
             session.pendingKey = properties.getProperty("pending.key", "");

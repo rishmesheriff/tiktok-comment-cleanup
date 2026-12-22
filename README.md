@@ -4,11 +4,17 @@
 
 Comment Cleanup was built to make reviewing and deleting a large comment history practical on a phone. It uses Android Accessibility to follow the same visible controls you would use manually, checks the selected account and comment text, and moves to the next entry when a comment is unavailable or cannot be verified.
 
-**[Download Comment Cleanup v1.7 (APK)](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.7.apk)** · [Installation guide](#getting-started) · [Build from source](#build-from-source) · [Changelog](CHANGELOG.md)
+**[Download Comment Cleanup v1.8 (APK)](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.8.apk)** · [Installation guide](#getting-started) · [Build from source](#build-from-source) · [Changelog](CHANGELOG.md)
 
 | Version | Platform | Implementation |
 | --- | --- | --- |
-| 1.7 | Android 7.0+ (API 24) | Native Java, Android AccessibilityService |
+| 1.8 | Android 7.0+ (API 24) | Native Java, Android AccessibilityService |
+
+## What's new in v1.8
+
+- Unlimited cleanup checks the complete history again whenever a pass finds additional confirmed deletions, so comments exposed by history refreshes can also be removed.
+- An additional pass revisits unverified entries and respects unavailable entries already checked, preventing endless repeats of missing comments.
+- The app waits for more history scroll observations before concluding it reached the end and can use the history Back control to reopen at the beginning when it is exposed.
 
 ## What's new in v1.7
 
@@ -68,7 +74,7 @@ Screenshots were captured from the actual app in an Android emulator. The accoun
 
 ## Getting started
 
-1. Download the [v1.7 APK](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.7.apk) to your Android phone. Review the source and install it only if you trust it.
+1. Download the [v1.8 APK](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.8.apk) to your Android phone. Review the source and install it only if you trust it.
 2. Open the downloaded file with your phone's file manager or browser. Android may ask you to allow installation from that source.
 3. On a Samsung phone, if **Auto Blocker** prevents installation, open **Settings → Security and privacy → Auto Blocker**. Temporarily turn it off, install the APK, then restore the setting. [Samsung installation help](https://www.samsung.com/us/support/troubleshoot/TSG10001914/)
 4. On Android 13 or later, if Accessibility is blocked for the sideloaded app, find **Comment Cleanup** in Android's app settings and use **Allow restricted settings** if available. [Android restricted settings help](https://support.google.com/android/answer/12623953)
@@ -82,9 +88,9 @@ Deletion is permanent. The floating panel lets you pause or stop at any point. U
 
 When the app is reopened, select the same TikTok account to see its saved progress. Choose **Resume cleanup** to continue its original limit and skip records, or **Start new** to deliberately begin a fresh session. If Android disabled the service after a force-stop, enable Accessibility again before resuming.
 
-The **Review skipped comments** button displays three categories. An unavailable entry has an explicit missing/private-post indicator or a comment sheet that stayed empty. An unverified entry has incomplete ownership or deletion evidence. A manual entry was skipped by the user. The automatic retry pass targets unavailable and unverified entries once. A successful retry removes that entry from the unresolved skip total. Select **Retry skipped** from the report for another targeted pass, or **Check all remaining** to include other history entries too. Both options preserve the existing deletion count and respect manual skips.
+The **Review skipped comments** button displays three categories. An unavailable entry has an explicit missing/private-post indicator or a comment sheet that stayed empty. An unverified entry has incomplete ownership or deletion evidence. A manual entry was skipped by the user. The first automatic retry checks unavailable and unverified entries. Unlimited runs continue sweeping while additional deletions are confirmed, revisiting unverified comments and newly visible history entries. A successful retry removes that entry from the unresolved skip total. Select **Retry skipped** from the report for another targeted pass, or **Check all remaining** to include other history entries too. Both options preserve the existing deletion count and respect manual skips.
 
-When upgrading from v1.5 or v1.6, previous unavailable entries are reclassified for verification because their comment sheets may still become accessible. The original reason is retained in the report. Previous downloads remain available for [v1.6](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.6.apk), [v1.5](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.5.apk) and [v1.4](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.4.apk).
+When upgrading from v1.5 or v1.6, previous unavailable entries are reclassified for verification because their comment sheets may still become accessible. The original reason is retained in the report. Previous downloads remain available for [v1.7](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.7.apk), [v1.6](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.6.apk), [v1.5](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.5.apk) and [v1.4](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.4.apk).
 
 ## How it works
 
@@ -103,6 +109,7 @@ The app uses local Android UI automation. Account settings, counters, per-accoun
 - A v1.6 fixture run confirmed seven deletions, including two locked-post comments with no normal reply controls, and skipped two genuinely inaccessible entries. It also verified migration of old unavailable skips and protected another author's identical comment text.
 - A v1.7 fixture run confirmed eight deletions, including an image-only sticker and two unavailable-post comments that needed 5.5 seconds to load. It retried both genuinely inaccessible cases and left them recorded as skipped. The UI-rule tests cover matching dates, ambiguity, and other-owner rejection for sticker-only comments.
 - During real-device testing on a Samsung Galaxy S24 Ultra, a manual review confirmed that comments can be deleted from an unavailable video's sheet, including a sticker comment through the date below its image. The updated app also successfully rechecked previously skipped history entries.
+- The v1.8 emulator repeated its history sweep after a successful retry and completed with eight confirmed deletions and two inaccessible entries. Session tests confirm that productive sweeps survive a restart and that a pass with no new deletions stops.
 
 The automation depends on TikTok's accessible English UI labels and screen structure. A private or removed video, hidden comment, unsupported UI change or an interrupted run can require a skip or manual intervention. Skipped entries are not counted as successful deletions. This is an independent utility and is not affiliated with TikTok.
 
@@ -139,7 +146,7 @@ src/main/
   res/                      Native Android resources and service metadata
 tests/                      UI-rule tests and a synthetic Android fixture
 docs/                       Screenshots and architecture notes
-downloads/                  Signed v1.7 and earlier APKs
+downloads/                  Signed v1.8 and earlier APKs
 build.ps1                   Reproducible local Android build
 ```
 
