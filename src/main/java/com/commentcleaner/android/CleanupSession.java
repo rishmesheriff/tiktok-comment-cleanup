@@ -1,0 +1,201 @@
+package com.commentcleaner.android;
+
+import java.io.IOException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+
+/** Account-scoped cleanup progress, independent of Android views and gestures. */
+final class CleanupSession {
+    enum Reason {
+        UNAVAILABLE("Unavailable"), UNVERIFIED("Needs verification"), MANUAL("Skipped by you");
+
+        final String label;
+        Reason(String label) { this.label = label; }
+    }
+
+    static final class SkippedEntry {
+        final String key, body, date, detail;
+        final Reason reason;
+        final boolean retried;
+
+        SkippedEntry(String key, String body, String date, Reason reason, String detail, boolean retried) {
+            this.key = key;
+            this.body = body;
+            this.date = date;
+            this.reason = reason;
+            this.detail = detail;
+            this.retried = retried;
+        }
+
+        SkippedEntry withRetry(boolean attempted, String message) {
+            return new SkippedEntry(key, body, date, reason, message, attempted);
+        }
+    }
+
+    final String accountKey;
+    final Map<String, SkippedEntry> skips = new LinkedHashMap<>();
+    int deleted, limit;
+    boolean completed, retryPass, rewindPending;
+    String status = "Ready to start.";
+    String pendingKey = "", pendingBody = "", pendingDate = "";
+
+    CleanupSession(String key, int limit) {
+        accountKey = key;
+        this.limit = Math.max(0, limit);
+    }
+
+    static String accountKey(String display, String username) {
+        String handle = UiRules.lower(username);
+        while (handle.startsWith("@")) handle = handle.substring(1).trim();
+        return handle.isEmpty() ? "name:" + UiRules.lower(display) : "handle:" + handle;
+    }
+
+    boolean canResume() { return !completed && !limitReached(); }
+    boolean limitReached() { return limit > 0 && deleted >= limit; }
+    int skipped() { return skips.size(); }
+    int count(Reason reason) {
+        int count = 0;
+        for (SkippedEntry entry : skips.values()) if (entry.reason == reason) count++;
+        return count;
+    }
+
+    List<SkippedEntry> entries() { return new ArrayList<>(skips.values()); }
+
+    boolean shouldVisit(String key) {
+        SkippedEntry previous = skips.get(key);
+        if (!retryPass) return previous == null;
+        return previous != null && previous.reason == Reason.UNVERIFIED && !previous.retried;
+    }
+
+    boolean hasRetryCandidates() { return count(Reason.UNVERIFIED) > 0; }
+
+    boolean hasUntriedRetryCandidates() {
+        for (SkippedEntry entry : skips.values()) {
+            if (entry.reason == Reason.UNVERIFIED && !entry.retried) return true;
+        }
+        return false;
+    }
+
+    void beginRetry(boolean manual) {
+        retryPass = true;
+        rewindPending = true;
+        completed = false;
+        if (manual) {
+            limit = 0;
+            for (Map.Entry<String, SkippedEntry> record : skips.entrySet()) {
+                SkippedEntry entry = record.getValue();
+                if (entry.reason == Reason.UNVERIFIED) record.setValue(entry.withRetry(false, entry.detail));
+            }
+        }
+    }
+
+    void skip(String key, String body, String date, Reason reason, String detail) {
+        if (key.isEmpty()) return;
+        skips.put(key, new SkippedEntry(key, body, date, reason, detail, retryPass));
+        clearPending();
+    }
+
+    void requestDeletion(String key, String body, String date) {
+        pendingKey = key;
+        pendingBody = body;
+        pendingDate = date;
+    }
+
+    void clearPending() { pendingKey = pendingBody = pendingDate = ""; }
+
+    void recoverPending() {
+        if (!pendingKey.isEmpty()) skip(pendingKey, pendingBody, pendingDate, Reason.UNVERIFIED,
+            "The previous run ended before this deletion could be confirmed.");
+    }
+
+    void verified(String key) {
+        deleted++;
+        skips.remove(key);
+        clearPending();
+    }
+
+    void finishRetry() {
+        if (!retryPass) return;
+        for (Map.Entry<String, SkippedEntry> record : skips.entrySet()) {
+            SkippedEntry entry = record.getValue();
+            if (entry.reason == Reason.UNVERIFIED && !entry.retried) {
+                String message = entry.detail.startsWith("Entry was not found during the retry pass.") ? entry.detail
+                    : "Entry was not found during the retry pass. Previous result: " + entry.detail;
+                record.setValue(entry.withRetry(true, message));
+            }
+        }
+        rewindPending = false;
+    }
+
+    String encode() {
+        Properties properties = new Properties();
+        properties.setProperty("schema", "1");
+        properties.setProperty("account", accountKey);
+        properties.setProperty("deleted", Integer.toString(deleted));
+        properties.setProperty("limit", Integer.toString(limit));
+        properties.setProperty("completed", Boolean.toString(completed));
+        properties.setProperty("retryPass", Boolean.toString(retryPass));
+        properties.setProperty("rewindPending", Boolean.toString(rewindPending));
+        properties.setProperty("status", status);
+        properties.setProperty("pending.key", pendingKey);
+        properties.setProperty("pending.body", pendingBody);
+        properties.setProperty("pending.date", pendingDate);
+        properties.setProperty("skips", Integer.toString(skips.size()));
+        int index = 0;
+        for (SkippedEntry entry : skips.values()) {
+            String prefix = "skip." + index++ + ".";
+            properties.setProperty(prefix + "key", entry.key);
+            properties.setProperty(prefix + "body", entry.body);
+            properties.setProperty(prefix + "date", entry.date);
+            properties.setProperty(prefix + "reason", entry.reason.name());
+            properties.setProperty(prefix + "detail", entry.detail);
+            properties.setProperty(prefix + "retried", Boolean.toString(entry.retried));
+        }
+        try {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            properties.store(output, null);
+            // Properties' byte format escapes control characters and Unicode,
+            // so SharedPreferences' XML can safely retain arbitrary comments.
+            return new String(output.toByteArray(), StandardCharsets.ISO_8859_1);
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    static CleanupSession decode(String encoded, String accountKey) {
+        if (encoded == null || encoded.isEmpty()) return null;
+        try {
+            Properties properties = new Properties();
+            properties.load(new ByteArrayInputStream(encoded.getBytes(StandardCharsets.ISO_8859_1)));
+            if (!"1".equals(properties.getProperty("schema")) || !accountKey.equals(properties.getProperty("account"))) return null;
+            CleanupSession session = new CleanupSession(accountKey, Integer.parseInt(properties.getProperty("limit", "0")));
+            session.deleted = Math.max(0, Integer.parseInt(properties.getProperty("deleted", "0")));
+            session.completed = Boolean.parseBoolean(properties.getProperty("completed"));
+            session.retryPass = Boolean.parseBoolean(properties.getProperty("retryPass"));
+            session.rewindPending = Boolean.parseBoolean(properties.getProperty("rewindPending"));
+            session.status = properties.getProperty("status", "Ready to start.");
+            session.pendingKey = properties.getProperty("pending.key", "");
+            session.pendingBody = properties.getProperty("pending.body", "");
+            session.pendingDate = properties.getProperty("pending.date", "");
+            int count = Integer.parseInt(properties.getProperty("skips", "0"));
+            for (int index = 0; index < count; index++) {
+                String prefix = "skip." + index + ".";
+                String key = properties.getProperty(prefix + "key", "");
+                if (key.isEmpty()) continue;
+                Reason reason = Reason.valueOf(properties.getProperty(prefix + "reason"));
+                session.skips.put(key, new SkippedEntry(key, properties.getProperty(prefix + "body", ""),
+                    properties.getProperty(prefix + "date", ""), reason, properties.getProperty(prefix + "detail", ""),
+                    Boolean.parseBoolean(properties.getProperty(prefix + "retried"))));
+            }
+            return session;
+        } catch (IOException | RuntimeException invalid) {
+            return null;
+        }
+    }
+}

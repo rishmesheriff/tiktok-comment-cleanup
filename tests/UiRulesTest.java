@@ -198,6 +198,21 @@ public final class UiRulesTest {
         UiRules.Node emptyPanel = panelRoot();
         emptyPanel.add(node("Be the first to comment on this video", 36, 502, 288, 30));
         check(UiRules.emptyCommentPanel(tree(emptyPanel)), "An empty video comments panel is recognized");
+        UiRules.Node privatePost = root();
+        privatePost.add(node("Post unavailable", 80, 380, 200, 30));
+        check(UiRules.unavailableComment(tree(privatePost)), "A private or deleted post screen is recognized immediately");
+        UiRules.Node lockedHistory = historyRoot();
+        UiRules.Node lockedRow = historyRow("Sample Name", "Unavailable example", "Jan 9", 110);
+        lockedRow.add(node("", "Private video", "android.widget.ImageView", 305, 118, 35, 40, false, false, false));
+        lockedHistory.add(lockedRow);
+        List<UiRules.Entry> lockedEntries = UiRules.historyEntries(tree(lockedHistory), ACCOUNT);
+        check(lockedEntries.size() == 1 && UiRules.historyEntryUnavailable(tree(lockedHistory), lockedEntries.get(0)),
+            "A distinct private thumbnail can be skipped directly in history");
+        UiRules.Node ordinaryHistory = historyRoot();
+        ordinaryHistory.add(historyRow("Sample Name", "Private video", "Jan 9", 110));
+        List<UiRules.Entry> ordinaryEntries = UiRules.historyEntries(tree(ordinaryHistory), ACCOUNT);
+        check(ordinaryEntries.size() == 1 && !UiRules.historyEntryUnavailable(tree(ordinaryHistory), ordinaryEntries.get(0)),
+            "A comment body resembling an unavailable label is not a locked thumbnail");
 
         UiRules.Node menu = root();
         menu.add(node("Delete", 45, 500, 100, 45));

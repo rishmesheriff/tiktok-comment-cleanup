@@ -1,0 +1,53 @@
+package com.commentcleaner.android;
+
+public final class CleanupSessionTest {
+    private static void check(boolean condition, String description) {
+        if (!condition) throw new AssertionError(description);
+        System.out.println("PASS " + description);
+    }
+
+    public static void main(String[] args) {
+        String account = CleanupSession.accountKey("Sample Name", "@Sample");
+        check(account.equals(CleanupSession.accountKey("New display name", "sample")), "Sessions remain scoped to the username");
+        check(!account.equals(CleanupSession.accountKey("Sample Name", "other")), "Another account has an independent session");
+        CleanupSession session = new CleanupSession(account, 100);
+        String unicodeKey = "🙂\u0001jan 9";
+        session.skip(unicodeKey, "🙂\nSample comment", "Jan 9", CleanupSession.Reason.UNAVAILABLE, "Private post");
+        session.skip("retry", "Please retry", "Jan 8", CleanupSession.Reason.UNVERIFIED, "Owner not visible");
+        session.skip("manual", "Manual entry", "Jan 7", CleanupSession.Reason.MANUAL, "Skipped by you");
+        session.verified("first");
+        session.status = "Saved";
+        check(session.skipped() == 3 && session.deleted == 1, "Verified and skipped counters are independent");
+        check(!session.shouldVisit("retry") && session.shouldVisit("new"), "Initial pass skips previously deferred entries");
+        String encoded = session.encode();
+        check(encoded.indexOf('\u0001') < 0, "Journal encodes control characters safely for XML preferences");
+        CleanupSession saved = CleanupSession.decode(encoded, account);
+        check(saved != null && saved.canResume() && saved.limit == 100 && saved.deleted == 1, "Saved run restores its count and limit");
+        check(saved.skips.get(unicodeKey).body.equals("🙂\nSample comment"), "Skip text and Unicode survive serialization");
+        check(CleanupSession.decode(encoded, "handle:someoneelse") == null, "Another account cannot restore this session");
+        check(!saved.shouldVisit(unicodeKey) && !saved.shouldVisit("manual"), "Missing and manual entries stay deferred across restart");
+        saved.beginRetry(false);
+        check(saved.retryPass && saved.rewindPending && saved.shouldVisit("retry"), "A retry pass reopens history and targets unverified entries");
+        check(!saved.shouldVisit(unicodeKey) && !saved.shouldVisit("manual") && !saved.shouldVisit("new"), "Retry mode does not visit missing, manual or unrelated entries");
+        saved.skip("retry", "Please retry", "Jan 8", CleanupSession.Reason.UNVERIFIED, "Still unverified");
+        check(saved.skipped() == 3 && !saved.shouldVisit("retry"), "A failed retry is recorded once and is not retried infinitely");
+        saved.completed = true;
+        saved.beginRetry(true);
+        check(!saved.completed && saved.limit == 0 && saved.shouldVisit("retry"), "Explicit retry re-enables previously unverified entries without a stale limit");
+        saved.verified("retry");
+        check(saved.deleted == 2 && saved.skipped() == 2 && !saved.hasRetryCandidates(), "A successful retry resolves its skip and increments verified progress");
+        saved.requestDeletion("pending", "Pending entry", "Jan 6");
+        saved = CleanupSession.decode(saved.encode(), account);
+        saved.recoverPending();
+        check(saved.deleted == 2 && saved.skips.get("pending").reason == CleanupSession.Reason.UNVERIFIED,
+            "An interrupted deletion is not counted as verified");
+        check(saved.pendingKey.isEmpty(), "Recovered pending state is cleared");
+        saved.beginRetry(true);
+        saved.finishRetry();
+        check(saved.skips.get("pending").detail.startsWith("Entry was not found") && !saved.shouldVisit("pending"), "An unresolved retry records its final result");
+        CleanupSession limited = new CleanupSession(account, 1);
+        limited.verified("done");
+        check(limited.limitReached() && !limited.canResume(), "The confirmed deletion limit remains effective after progress is saved");
+        System.out.println("All cleanup session checks passed.");
+    }
+}

@@ -484,7 +484,20 @@ final class UiRules {
 
     static boolean unavailableComment(Tree tree) {
         return tree.has("Comment isn’t available", "Comment isn't available", "Comment is unavailable",
-            "Video unavailable", "This video is unavailable", "This video is private");
+            "Video unavailable", "This video is unavailable", "This video is private", "Post unavailable",
+            "This post is currently set to private or has been removed.");
+    }
+
+    static boolean historyEntryUnavailable(Tree tree, Entry entry) {
+        // Only use a distinct, accessible thumbnail/status label. A comment
+        // body that happens to contain these words remains a normal entry.
+        for (Node node : tree.descendants(entry.row)) {
+            if (node == entry.bodyNode || node == entry.row || node.contains(entry.bodyNode)
+                || !node.occupiesScreen() || node.cx() < tree.width * .72) continue;
+            if (matches(node, "Post unavailable", "Video unavailable", "Private video",
+                "This video is private", "This video is unavailable", "Video has been removed")) return true;
+        }
+        return false;
     }
 
     static boolean emptyCommentPanel(Tree tree) {

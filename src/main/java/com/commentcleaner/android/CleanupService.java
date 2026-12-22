@@ -23,9 +23,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 public final class CleanupService extends AccessibilityService {
     static final String[] TIKTOK_PACKAGES = {
@@ -33,24 +31,25 @@ public final class CleanupService extends AccessibilityService {
     };
     static final String PREFS = "cleanup";
     private static CleanupService instance;
-    private static final long TICK = 420;
-    private static final long ACTION_SETTLE = 780;
-    private enum Stage { NAVIGATE, HISTORY, OPEN, MENU, VERIFY, RETURN, VERIFY_HISTORY }
+    private static final long TICK = 270;
+    private static final long ACTION_SETTLE = 600;
+    private static final long INTERRUPT_GRACE = 20000;
+    private enum Stage { NAVIGATE, HISTORY, OPEN, MENU, VERIFY, RETURN, VERIFY_HISTORY, REWIND }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Set<String> deferredKeys = new HashSet<>();
     private final Runnable tick = this::runTick;
     private UiRules.Account account;
+    private CleanupSession session;
     private UiRules.Entry target;
     private Stage stage;
-    private long stageStarted, nextAction;
+    private long stageStarted, nextAction, interruptedAt;
     private int deleted, skipped, deletionLimit, beforeCount, findScrolls, returnBacks;
     private int holdAttempts, deleteAttempts, confirmationAttempts;
     private int navigationAttempts, sameScrolls, missingChecks;
     private boolean running, paused, sawHistory, deleteNotice, commentGone, attemptedDelete;
     private boolean deleteVisibleBeforeHold;
     private boolean unavailableNotice;
-    private boolean startedInTikTok, gesturePending, scrollPending;
+    private boolean startedInTikTok, gesturePending, scrollPending, recoverWhenVisible;
     private String historySignature = "", lastNavSignature = "";
     private String beforeMenuSignature = "", deleteMenuSignature = "", lastDiagnostic = "";
     private String status = "Ready";
@@ -75,28 +74,49 @@ public final class CleanupService extends AccessibilityService {
     }
 
     boolean isRunning() { return running; }
+    boolean isPaused() { return paused; }
     int deleted() { return deleted; }
     int skipped() { return skipped; }
     String status() { return status; }
+    CleanupSession session() { return session; }
 
     void start(String displayName, String username, int limit) {
         if (running) stop("Stopped");
+        startSession(displayName, username, new CleanupSession(CleanupSession.accountKey(displayName, username), limit));
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("diagnostic").apply();
+    }
+
+    boolean startSaved(String displayName, String username, boolean retry) {
+        if (running) return false;
+        CleanupSession saved = SessionStore.read(getSharedPreferences(PREFS, MODE_PRIVATE), displayName, username);
+        if (saved == null || (retry ? !saved.hasRetryCandidates() : !saved.canResume())) return false;
+        saved.recoverPending();
+        if (retry) saved.beginRetry(true);
+        else saved.rewindPending = true;
+        startSession(displayName, username, saved);
+        return running;
+    }
+
+    private void startSession(String displayName, String username, CleanupSession saved) {
         account = new UiRules.Account(displayName, username);
-        deferredKeys.clear();
-        deleted = 0;
-        skipped = 0;
-        deletionLimit = limit;
+        session = saved;
+        deleted = session.deleted;
+        skipped = session.skipped();
+        deletionLimit = session.limit;
         running = true;
         paused = false;
         target = null;
         attemptedDelete = false;
+        deleteNotice = false;
+        commentGone = false;
         holdAttempts = 0;
         deleteAttempts = 0;
         confirmationAttempts = 0;
         lastDiagnostic = "";
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("diagnostic").apply();
         unavailableNotice = false;
         startedInTikTok = false;
+        recoverWhenVisible = true;
+        interruptedAt = 0;
         sawHistory = false;
         gesturePending = false;
         sameScrolls = 0;
@@ -108,9 +128,9 @@ public final class CleanupService extends AccessibilityService {
         nextAction = 0;
         showOverlay();
         if (!running) return;
-        setStatus("Opening TikTok…");
+        setStatus(session.retryPass ? "Opening TikTok for the retry pass…" : "Opening TikTok…");
         Log.i("CommentCleanup", "Started with deletion limit=" + deletionLimit);
-        persist();
+        if (!persist()) pauseFor("Paused. Could not save the cleanup session.");
         handler.removeCallbacks(tick);
         handler.post(tick);
     }
@@ -119,14 +139,18 @@ public final class CleanupService extends AccessibilityService {
         running = false;
         paused = false;
         handler.removeCallbacks(tick);
+        if (session != null && !session.completed) session.recoverPending();
         target = null;
+        skipped = session == null ? skipped : session.skipped();
+        attemptedDelete = false;
+        interruptedAt = 0;
         status = message;
         persist();
         removeOverlay();
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (!running || paused || !isTikTok(event.getPackageName())) return;
+        if (!running || paused || interruptedAt != 0 || !isTikTok(event.getPackageName())) return;
         if (event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             for (CharSequence value : event.getText()) {
                 String notice = UiRules.lower(value);
@@ -153,16 +177,28 @@ public final class CleanupService extends AccessibilityService {
 
     private void runTick() {
         if (!running) return;
+        if (session != null && session.limitReached()) {
+            finish("Finished. Reached the requested " + deletionLimit + " confirmed deletions.");
+            return;
+        }
         try {
             if (!paused && !gesturePending && now() >= nextAction) {
                 Snapshot snapshot = Snapshot.read(this);
                 if (snapshot == null) {
                     if (startedInTikTok) {
-                        pauseFor("TikTok is no longer in the foreground. Return to Comment history, then resume.");
+                        if (interruptedAt == 0) {
+                            interruptedAt = now();
+                            recoverWhenVisible = true;
+                            Log.i("CommentCleanup", "Temporary foreground interruption; waiting for TikTok");
+                            setStatus("Interrupted. Waiting for TikTok to return…");
+                        } else if (now() - interruptedAt >= INTERRUPT_GRACE) {
+                            pauseFor("Paused. TikTok is in the background. Return to TikTok and resume.");
+                        }
                     } else setStatus("Open TikTok and sign in first.");
                 } else {
                     startedInTikTok = true;
-                    step(snapshot);
+                    if (recoverWhenVisible) recoverFromScreen(snapshot);
+                    else step(snapshot);
                 }
             }
         } catch (RuntimeException error) {
@@ -200,15 +236,57 @@ public final class CleanupService extends AccessibilityService {
             case VERIFY_HISTORY:
                 verifyHistory(snap);
                 break;
+            case REWIND:
+                rewindHistory(snap);
+                break;
         }
+    }
+
+    private void recoverFromScreen(Snapshot snap) {
+        if (interruptedAt != 0) Log.i("CommentCleanup", "TikTok returned; recovering from history");
+        recoverWhenVisible = false;
+        interruptedAt = 0;
+        if (attemptedDelete && deleteNotice && target != null) {
+            recordDeletion();
+            if (!running || paused) return;
+        } else if (attemptedDelete && target != null) {
+            defer(CleanupSession.Reason.UNVERIFIED, "Interrupted before the deletion could be confirmed.");
+        } else {
+            target = null;
+        }
+        attemptedDelete = false;
+        deleteNotice = false;
+        commentGone = false;
+        navigationAttempts = 0;
+        lastNavSignature = "";
+        returnBacks = 0;
+        resetScrolling();
+        if (UiRules.isHistory(snap.tree)) enterHistory();
+        else if (UiRules.profileTab(snap.tree) != null
+            || snap.tree.topLabel("Activity center", "Activity centre", "Settings and privacy") != null) {
+            transition(Stage.NAVIGATE, "Reopening Comment history…", 350);
+        } else {
+            transition(Stage.RETURN, "Returning to Comment history safely…", 450);
+        }
+    }
+
+    private void resetScrolling() {
+        scrollPending = false;
+        sameScrolls = 0;
+        historySignature = "";
+    }
+
+    private void enterHistory() {
+        if (target != null) transition(Stage.VERIFY_HISTORY, "Checking the history after deletion…", 650);
+        else if (session.rewindPending) transition(Stage.REWIND, "Returning to the beginning of Comment history…", 450);
+        else transition(Stage.HISTORY, "Reading Comment history…", 400);
     }
 
     private void navigate(Snapshot snap) {
         UiRules.Tree t = snap.tree;
         if (UiRules.isHistory(t)) {
             navigationAttempts = 0;
-            if (target == null) transition(Stage.HISTORY, "Reading Comment history…", 500);
-            else transition(Stage.VERIFY_HISTORY, "Checking the history after deletion…", 850);
+            enterHistory();
             return;
         }
         String signature = t.signature();
@@ -274,6 +352,7 @@ public final class CleanupService extends AccessibilityService {
         List<UiRules.Entry> entries = UiRules.historyEntries(t, account);
         if (!entries.isEmpty()) sawHistory = true;
         if (entries.isEmpty() && UiRules.emptyHistory(t)) {
+            session.finishRetry();
             finish(sawHistory || deleted > 0 ? "Finished. TikTok shows an empty comment history."
                 : "TikTok reports an empty comment history.");
             return;
@@ -290,9 +369,18 @@ public final class CleanupService extends AccessibilityService {
             setStatus("Waiting for the history list to refresh…");
             return;
         }
+        if (session.retryPass && !session.hasUntriedRetryCandidates()) {
+            finish("Finished the retry pass.");
+            return;
+        }
         for (UiRules.Entry entry : entries) {
-            if (deferredKeys.contains(entry.key)) continue;
+            if (!session.shouldVisit(entry.key)) continue;
             target = entry;
+            if (UiRules.historyEntryUnavailable(t, entry)) {
+                defer(CleanupSession.Reason.UNAVAILABLE, "TikTok marks this video as unavailable in Comment history.");
+                transition(Stage.HISTORY, "Skipping the unavailable history entry…", 200);
+                return;
+            }
             beforeCount = countKey(entries, entry.key);
             deleteNotice = false;
             unavailableNotice = false;
@@ -311,7 +399,7 @@ public final class CleanupService extends AccessibilityService {
             sameScrolls = 0;
             setStatus("Opening your next comment…");
             if (tap(snap, entry.bodyNode, entry.row)) {
-                transition(Stage.OPEN, "Locating your comment on the video…", 1100);
+                transition(Stage.OPEN, "Locating your comment on the video…", 750);
             } else {
                 defer("Could not open this history entry.");
                 transition(Stage.HISTORY, "Moving to the next history entry…", 650);
@@ -327,7 +415,7 @@ public final class CleanupService extends AccessibilityService {
             scrollPending = false;
         }
         if (sameScrolls >= 2) {
-            finish("Reached the end of the available history.");
+            completeHistoryPass();
             return;
         }
         historySignature = signature;
@@ -336,7 +424,50 @@ public final class CleanupService extends AccessibilityService {
         scrollPending = true;
         if (!scrollWithin(snap, top, t.height - dp(35))) sameScrolls++;
         setStatus("Checking older history entries…");
-        nextAction = now() + 1000;
+        nextAction = now() + 850;
+    }
+
+    private void completeHistoryPass() {
+        if (!session.retryPass && session.hasUntriedRetryCandidates()) {
+            session.beginRetry(false);
+            resetScrolling();
+            transition(Stage.REWIND, "Retrying unverified comments once…", 450);
+            persist();
+        } else {
+            session.finishRetry();
+            finish(session.retryPass ? "Finished the retry pass." : "Reached the end of the available history.");
+        }
+    }
+
+    private void rewindHistory(Snapshot snap) {
+        UiRules.Tree tree = snap.tree;
+        if (!UiRules.isHistory(tree)) {
+            transition(Stage.NAVIGATE, "Reopening Comment history for retries…", 350);
+            return;
+        }
+        if (UiRules.emptyHistory(tree)) { session.finishRetry(); finish("Finished. TikTok shows an empty comment history."); return; }
+        if (UiRules.historyEntries(tree, account).isEmpty()) {
+            if (elapsed() > 12000) pauseFor("Paused. Comment history did not load for the retry pass.");
+            return;
+        }
+        String signature = tree.signature();
+        if (scrollPending) {
+            sameScrolls = signature.equals(historySignature) ? sameScrolls + 1 : 0;
+            scrollPending = false;
+        }
+        if (sameScrolls >= 2) {
+            session.rewindPending = false;
+            resetScrolling();
+            transition(Stage.HISTORY, session.retryPass ? "Checking previously unverified comments…" : "Continuing the saved cleanup…", 350);
+            persist();
+            return;
+        }
+        historySignature = signature;
+        UiRules.Node header = tree.topLabel("Comment history");
+        int top = header == null ? tree.height / 7 : header.bottom;
+        scrollPending = true;
+        if (!scrollWithin(snap, top, tree.height - dp(35), false)) sameScrolls++;
+        nextAction = now() + 850;
     }
 
     private void findComment(Snapshot snap) {
@@ -353,15 +484,15 @@ public final class CleanupService extends AccessibilityService {
             return;
         }
         if (unavailableNotice || UiRules.unavailableComment(t)
-            || (elapsed() >= 2200 && UiRules.emptyCommentPanel(t))) {
-            skipAndReturn("TikTok reports this comment is unavailable. Moving to the next one.");
+            || (elapsed() >= 1500 && UiRules.emptyCommentPanel(t))) {
+            skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "TikTok reports this comment is unavailable. Moving to the next one.");
             return;
         }
         UiRules.Comment comment = UiRules.findComment(t, account, target);
         if (comment != null) {
             setStatus("Matched your name and comment text.");
             if (holdAttempts < 3 && openMatchedMenu(snap, comment)) {
-                transition(Stage.MENU, "Long-pressing your matched comment…", 600);
+                transition(Stage.MENU, "Long-pressing your matched comment…", 450);
             } else if (holdAttempts >= 3 || elapsed() > 11000) {
                 remember(snap, "Verified comment could not be long-pressed");
                 skipAndReturn("Could not open the verified comment menu.");
@@ -410,11 +541,19 @@ public final class CleanupService extends AccessibilityService {
             }
             deleteMenuSignature = t.signature();
             deleteAttempts = 1;
+            session.requestDeletion(target.key, target.body, target.date);
+            if (!persist()) {
+                session.clearPending();
+                pauseFor("Paused. Could not save the deletion checkpoint.");
+                return;
+            }
             attemptedDelete = true;
             if (dispatchPoint(snap, delete, 85) || tap(snap, delete, null)) {
-                transition(Stage.VERIFY, "Tapping Delete for your matched comment…", 1050);
+                transition(Stage.VERIFY, "Tapping Delete for your matched comment…", 650);
             } else {
                 attemptedDelete = false;
+                session.clearPending();
+                persist();
                 deleteAttempts = 0;
                 if (elapsed() > 5500) {
                     remember(snap, "Unable to tap the Delete control");
@@ -446,7 +585,7 @@ public final class CleanupService extends AccessibilityService {
             confirmationAttempts++;
             if (!dispatchPoint(snap, confirmation, 85)) tap(snap, confirmation, null);
             setStatus("Confirming the comment deletion…");
-            nextAction = now() + 1350;
+            nextAction = now() + 950;
             return;
         }
         boolean unchangedMenu = t.signature().equals(deleteMenuSignature);
@@ -457,7 +596,7 @@ public final class CleanupService extends AccessibilityService {
                 deleteAttempts++;
                 if (!tap(snap, delete, null)) dispatchPoint(snap, delete, 95);
                 setStatus("Retrying the same comment Delete control…");
-                nextAction = now() + 1250;
+                nextAction = now() + 950;
                 return;
             }
         }
@@ -470,11 +609,11 @@ public final class CleanupService extends AccessibilityService {
         }
         if (attemptedDelete && deleteNotice) {
             recordDeletion();
-            if (running) transition(Stage.RETURN, "TikTok confirmed the deletion. Returning to history…", 350);
+            if (running && !paused) transition(Stage.RETURN, "TikTok confirmed the deletion. Returning to history…", 350);
             return;
         }
         if (UiRules.isHistory(t)) {
-            transition(Stage.VERIFY_HISTORY, "Checking the history after deletion…", 700);
+            transition(Stage.VERIFY_HISTORY, "Checking the history after deletion…", 550);
             return;
         }
         if (UiRules.commentsPanel(t) && UiRules.commentDeleteMenu(t) == null
@@ -497,8 +636,7 @@ public final class CleanupService extends AccessibilityService {
 
     private void returnToHistory(Snapshot snap) {
         if (UiRules.isHistory(snap.tree)) {
-            if (target == null) transition(Stage.HISTORY, "Reading the next history entry…", 850);
-            else transition(Stage.VERIFY_HISTORY, "Checking the history list…", 850);
+            enterHistory();
             return;
         }
         // TikTok may close its history activity and return straight to For You.
@@ -518,7 +656,7 @@ public final class CleanupService extends AccessibilityService {
         }
         returnBacks++;
         performGlobalAction(GLOBAL_ACTION_BACK);
-        nextAction = now() + 900;
+        nextAction = now() + 650;
     }
 
     private void verifyHistory(Snapshot snap) {
@@ -535,7 +673,7 @@ public final class CleanupService extends AccessibilityService {
         boolean fewer = remaining < beforeCount && (!entries.isEmpty() || UiRules.emptyHistory(snap.tree));
         if (attemptedDelete && (deleteNotice || (commentGone && fewer))) {
             recordDeletion();
-            if (running) transition(Stage.HISTORY, "Deletion verified. Reading the next comment…", 950);
+            if (running && !paused) transition(Stage.HISTORY, "Deletion verified. Reading the next comment…", 600);
         } else if (elapsed() > 6500) {
             remember(snap, "History entry still appeared after the attempted deletion");
             defer("The history entry could not be verified as deleted.");
@@ -550,17 +688,27 @@ public final class CleanupService extends AccessibilityService {
     }
 
     private void skipAndReturn(String message) {
-        defer(message);
+        skipAndReturn(CleanupSession.Reason.UNVERIFIED, message);
+    }
+
+    private void skipAndReturn(CleanupSession.Reason reason, String message) {
+        defer(reason, message);
         returnBacks = 0;
-        transition(Stage.RETURN, message, 600);
+        transition(Stage.RETURN, message, 400);
     }
 
     private void recordDeletion() {
-        deleted++;
+        if (target == null) return;
+        session.verified(target.key);
+        deleted = session.deleted;
+        skipped = session.skipped();
         target = null;
         attemptedDelete = false;
         deleteNotice = false;
-        persist();
+        if (!persist()) {
+            pauseFor("Paused. Could not save the confirmed deletion.");
+            return;
+        }
         Log.i("CommentCleanup", "Verified deletion " + deleted + "; skipped=" + skipped);
         if (deletionLimit > 0 && deleted >= deletionLimit) {
             finish("Finished. Reached the requested " + deletionLimit + " confirmed deletions.");
@@ -568,15 +716,20 @@ public final class CleanupService extends AccessibilityService {
     }
 
     private void defer(String reason) {
-        if (target != null && deferredKeys.add(target.key)) {
-            skipped++;
-            Log.i("CommentCleanup", "Skipped " + skipped + "; deleted=" + deleted + "; " + reason);
+        defer(CleanupSession.Reason.UNVERIFIED, reason);
+    }
+
+    private void defer(CleanupSession.Reason reason, String message) {
+        if (target != null) {
+            session.skip(target.key, target.body, target.date, reason, message);
+            skipped = session.skipped();
+            Log.i("CommentCleanup", "Skipped " + skipped + "; deleted=" + deleted + "; " + message);
         }
         target = null;
         attemptedDelete = false;
         deleteNotice = false;
-        persist();
-        setStatus(reason);
+        setStatus(message);
+        if (!persist()) pauseFor("Paused. Could not save the skipped entry.");
     }
 
     private int countKey(List<UiRules.Entry> list, String key) {
@@ -586,10 +739,12 @@ public final class CleanupService extends AccessibilityService {
     }
 
     private void finish(String message) {
-        String result = skipped == 0 ? message : message + " " + skipped + " entry/entries could not be verified.";
+        String result = skipped == 0 ? message : message + (skipped == 1 ? " 1 entry remains skipped." : " " + skipped + " entries remain skipped.");
         running = false;
         paused = false;
         target = null;
+        session.completed = true;
+        session.rewindPending = false;
         status = result;
         Log.i("CommentCleanup", "Finished: deleted=" + deleted + "; skipped=" + skipped);
         persist();
@@ -603,6 +758,8 @@ public final class CleanupService extends AccessibilityService {
 
     private void pauseFor(String message) {
         paused = true;
+        interruptedAt = 0;
+        recoverWhenVisible = true;
         Log.i("CommentCleanup", "Paused: " + message);
         setStatus(message);
         persist();
@@ -614,23 +771,18 @@ public final class CleanupService extends AccessibilityService {
         if (!paused) {
             pauseFor("Paused. Return to Comment history before resuming.");
         } else {
-            // Resume at the history rather than acting on any intervening menu.
-            if (!attemptedDelete) {
-                target = null;
-                deleteNotice = false;
-                commentGone = false;
-            }
             paused = false;
-            navigationAttempts = 0;
-            lastNavSignature = "";
-            transition(Stage.NAVIGATE, "Open Comment history. Resuming…", 550);
+            recoverWhenVisible = true;
+            interruptedAt = 0;
+            nextAction = now() + 400;
+            setStatus("Resuming from Comment history…");
             updateOverlay();
         }
     }
 
     private void skipCurrent() {
         if (!running || paused || target == null || attemptedDelete) return;
-        skipAndReturn("Skipped by you. Returning to history…");
+        skipAndReturn(CleanupSession.Reason.MANUAL, "Skipped by you. Returning to history…");
     }
 
     private void transition(Stage next, String message, long delay) {
@@ -694,15 +846,20 @@ public final class CleanupService extends AccessibilityService {
     }
 
     private boolean scrollWithin(Snapshot snap, int top, int bottom) {
+        return scrollWithin(snap, top, bottom, true);
+    }
+
+    private boolean scrollWithin(Snapshot snap, int top, int bottom, boolean forward) {
         if (!snap.isCurrent(this)) return false;
         UiRules.Node scrollable = UiRules.scrollable(snap.tree, top, bottom);
-        if (scrollable != null && snap.action(scrollable, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
+        int action = forward ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+        if (scrollable != null && snap.action(scrollable, action)) return true;
         if (bottom - top < dp(160)) return false;
         int start = bottom - dp(28);
         int end = top + dp(35);
         if (start - end < dp(70)) return false;
         int x = snap.tree.width / 2;
-        return gesture(snap, x, start, x, end, 520, null);
+        return gesture(snap, x, forward ? start : end, x, forward ? end : start, 480, null);
     }
 
     private boolean gesture(Snapshot snap, float x1, float y1, float x2, float y2, long duration,
@@ -727,12 +884,16 @@ public final class CleanupService extends AccessibilityService {
                 @Override public void onCompleted(GestureDescription description) {
                     gesturePending = false;
                     restoreOverlay();
-                    nextAction = Math.max(nextAction, now() + 550);
+                    nextAction = Math.max(nextAction, now() + 380);
                 }
                 @Override public void onCancelled(GestureDescription description) {
                     gesturePending = false;
                     restoreOverlay();
-                    if (running) pauseFor("The gesture was interrupted. Return to history and resume.");
+                    if (running) {
+                        recoverWhenVisible = true;
+                        nextAction = now() + 600;
+                        setStatus("Gesture interrupted. Recovering from Comment history…");
+                    }
                 }
             }, handler);
             if (!accepted) {
@@ -757,17 +918,17 @@ public final class CleanupService extends AccessibilityService {
         if (overlay != null) overlay.setVisibility(View.VISIBLE);
     }
 
-    private void persist() {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putInt("deleted", deleted).putInt("skipped", skipped)
-            .putString("status", status).apply();
+    private boolean persist() {
+        if (session == null) return false;
+        session.status = status;
+        return SessionStore.save(getSharedPreferences(PREFS, MODE_PRIVATE), session);
     }
 
     private void remember(Snapshot snapshot, String reason) {
         // Retained only on-device. The user can explicitly copy this snapshot
         // from the app if they want to share it for troubleshooting.
         UiRules.Tree t = snapshot.tree;
-        StringBuilder detail = new StringBuilder("Comment Cleanup 1.4\n");
+        StringBuilder detail = new StringBuilder("Comment Cleanup 1.5\n");
         detail.append(reason).append("\nStage: ").append(stage)
             .append(" · Delete attempts: ").append(deleteAttempts)
             .append(" · Long-press attempts: ").append(holdAttempts)
@@ -983,6 +1144,11 @@ public final class CleanupService extends AccessibilityService {
         private static AccessibilityNodeInfo foregroundRoot(CleanupService service) {
             AccessibilityNodeInfo root = service.getRootInActiveWindow();
             if (root != null && isTikTok(root.getPackageName())) return root;
+            if (root != null) {
+                AccessibilityWindowInfo active = root.getWindow();
+                if (active == null || active.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                    || root.getPackageName() == null || !service.getPackageName().contentEquals(root.getPackageName())) return null;
+            }
             // The app's floating accessibility overlay may temporarily be active,
             // even though TikTok still owns the underlying focused app window.
             List<AccessibilityWindowInfo> all = service.getWindows();

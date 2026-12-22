@@ -15,19 +15,25 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Disposable semantic fixture for the accessibility workflow. No network or TikTok code. */
 public class FixtureActivity extends Activity {
     private static final String ACCOUNT = "Sample Name";
     private static final String LONG_COMMENT = "This is a long sample comment that can appear collapsed on the video but complete in the original comment history.";
-    private final List<String> comments = new ArrayList<>(Arrays.asList("test first", "100", "🥰", LONG_COMMENT));
-    private final int initialCount = comments.size();
+    private static final String RETRY_COMMENT = "Visible when retried";
+    private static final String UNAVAILABLE_COMMENT = "Private sample post";
+    private static final List<String> INITIAL = Arrays.asList("test first", "100", "🥰", LONG_COMMENT, UNAVAILABLE_COMMENT, RETRY_COMMENT);
+    private final List<String> comments = new ArrayList<>(INITIAL);
+    private final int initialCount = INITIAL.size();
     private String selected;
     private boolean video;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        comments.removeAll(getSharedPreferences("fixture", MODE_PRIVATE).getStringSet("removed", new HashSet<>()));
         showHistory();
     }
 
@@ -65,12 +71,26 @@ public class FixtureActivity extends Activity {
         video = true;
         selected = comment;
         LinearLayout page = base();
+        if (UNAVAILABLE_COMMENT.equals(comment)) {
+            page.addView(text("Post unavailable", 21));
+            page.addView(text("This post is currently set to private or has been removed.", 17));
+            Log.i("CleanupFixture", "Unavailable entry opened");
+            setContentView(page);
+            return;
+        }
+        boolean hiddenFirstAttempt = false;
+        if (RETRY_COMMENT.equals(comment)) {
+            int openings = getSharedPreferences("fixture", MODE_PRIVATE).getInt("retry_openings", 0);
+            getSharedPreferences("fixture", MODE_PRIVATE).edit().putInt("retry_openings", openings + 1).commit();
+            hiddenFirstAttempt = openings == 0;
+            Log.i("CleanupFixture", "Retry entry opening " + (openings + 1));
+        }
         View spacer = new View(this);
         page.addView(spacer, new LinearLayout.LayoutParams(-1, dp(150)));
         page.addView(text("Comments " + (comments.contains(comment) ? 2 : 1), 21));
         // The exact same text belongs to a second account, to catch incorrect matching.
         page.addView(commentRow("Other Person", comment, false));
-        if (comments.contains(comment)) {
+        if (comments.contains(comment) && !hiddenFirstAttempt) {
             LinearLayout own = commentRow(ACCOUNT, comment, true);
             if ("100".equals(comment)) {
                 while (own.getChildCount() > 0) {
@@ -118,7 +138,10 @@ public class FixtureActivity extends Activity {
     private void removeComment(String comment) {
         if (comments.remove(comment)) {
             Log.i("CleanupFixture", "VERIFIED REMOVAL: " + comment);
-            getSharedPreferences("fixture", MODE_PRIVATE).edit().putInt("deleted", initialCount - comments.size()).apply();
+            Set<String> removed = new HashSet<>(INITIAL);
+            removed.removeAll(comments);
+            getSharedPreferences("fixture", MODE_PRIVATE).edit().putInt("deleted", initialCount - comments.size())
+                .putStringSet("removed", removed).commit();
             Toast.makeText(this, "Deleted", Toast.LENGTH_LONG).show();
         }
         showVideo(comment);
