@@ -422,11 +422,10 @@ public final class CleanupService extends AccessibilityService {
             return;
         }
         historySignature = signature;
-        UiRules.Node header = t.topLabel("Comment history");
-        int top = header == null ? t.height / 7 : header.bottom;
         scrollPending = true;
-        if (!scrollWithin(snap, top, t.height - dp(35))) sameScrolls++;
-        setStatus("Checking older history entries…");
+        if (!scrollHistory(snap, true)) sameScrolls++;
+        setStatus(session.retryPass && !session.sweepAll ? "Looking for saved skipped comments…"
+            : "Checking the next visible history entries…");
         nextAction = now() + 850;
     }
 
@@ -460,8 +459,8 @@ public final class CleanupService extends AccessibilityService {
         if (UiRules.emptyHistory(tree)) { session.finishRetry(); finish("Finished. TikTok shows an empty comment history."); return; }
         if (!rewindBackAttempted) {
             rewindBackAttempted = true;
-            UiRules.Node back = tree.topLabel("Back", "Go back");
-            if (back != null && back.cx() < tree.width / 4 && tap(snap, back, null)) {
+            UiRules.Node back = UiRules.historyBack(tree);
+            if (back != null && tap(snap, back, null)) {
                 resetScrolling();
                 transition(Stage.NAVIGATE, "Reopening Comment history from the beginning…", 650);
                 return;
@@ -484,10 +483,8 @@ public final class CleanupService extends AccessibilityService {
             return;
         }
         historySignature = signature;
-        UiRules.Node header = tree.topLabel("Comment history");
-        int top = header == null ? tree.height / 7 : header.bottom;
         scrollPending = true;
-        if (!scrollWithin(snap, top, tree.height - dp(35), false)) sameScrolls++;
+        if (!scrollHistory(snap, false)) sameScrolls++;
         nextAction = now() + 850;
     }
 
@@ -900,6 +897,22 @@ public final class CleanupService extends AccessibilityService {
         return scrollWithin(snap, top, bottom, true);
     }
 
+    private boolean scrollHistory(Snapshot snap, boolean forward) {
+        if (!snap.isCurrent(this)) return false;
+        int top = UiRules.historyContentTop(snap.tree);
+        int bottom = UiRules.historyContentBottom(snap.tree);
+        if (bottom - top < dp(160)) return false;
+        UiRules.Node scrollable = UiRules.scrollable(snap.tree, top, bottom);
+        int action = forward ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+        if (scrollable != null && snap.action(scrollable, action)) return true;
+        // Keep overlapping pages in view so a clipped row can be read on the
+        // next page without jumping past part of Comment history.
+        int start = bottom - dp(40);
+        int end = Math.max(top + dp(40), start - (bottom - top) / 2);
+        int x = snap.tree.width / 2;
+        return gesture(snap, x, forward ? start : end, x, forward ? end : start, 650, null);
+    }
+
     private boolean scrollWithin(Snapshot snap, int top, int bottom, boolean forward) {
         if (!snap.isCurrent(this)) return false;
         UiRules.Node scrollable = UiRules.scrollable(snap.tree, top, bottom);
@@ -979,7 +992,7 @@ public final class CleanupService extends AccessibilityService {
         // Retained only on-device. The user can explicitly copy this snapshot
         // from the app if they want to share it for troubleshooting.
         UiRules.Tree t = snapshot.tree;
-        StringBuilder detail = new StringBuilder("Comment Cleanup 1.8\n");
+        StringBuilder detail = new StringBuilder("Comment Cleanup 1.9\n");
         detail.append(reason).append("\nStage: ").append(stage)
             .append(" · Delete attempts: ").append(deleteAttempts)
             .append(" · Long-press attempts: ").append(holdAttempts)

@@ -81,6 +81,25 @@ public final class UiRulesTest {
         check(entries.get(1).body.equals("🥰"), "Emoji-only comment is preserved");
         check(entries.get(2).body.equals("100"), "Numeric comment is preserved");
         check(entries.get(3).body.equals("Reply"), "Comment text resembling a control is preserved");
+
+        UiRules.Node clippedHistory = historyRoot();
+        UiRules.Node back = node("", "", "android.widget.Button", 8, 25, 38, 36, true, false, false);
+        clippedHistory.add(back);
+        UiRules.Node viewport = node("", "", "android.view.View", 0, 120, 360, 560, false, false, false);
+        UiRules.Node list = new UiRules.Node(nextId++, "", "", "android.view.View", "scrollableDiv",
+            0, 0, 360, 420, true, false, false, false);
+        clippedHistory.add(viewport);
+        viewport.add(list);
+        list.add(historyRow("Sample Name", "Behind the header", "Jan 9", 65));
+        list.add(historyRow("Sample Name", "Visible entry", "Jan 9", 140));
+        list.add(historyRow("Sample Name", "Below the viewport", "Jan 9", 650));
+        UiRules.Tree clippedTree = tree(clippedHistory);
+        List<UiRules.Entry> visibleEntries = UiRules.historyEntries(clippedTree, ACCOUNT);
+        check(visibleEntries.size() == 1 && visibleEntries.get(0).body.equals("Visible entry"),
+            "Rows exposed outside the WebView's visible history viewport are excluded");
+        check(UiRules.historyContentTop(clippedTree) == 120 && UiRules.historyContentBottom(clippedTree) == 680,
+            "Scroll bounds use the actual history viewport rather than the hidden WebView list bounds");
+        check(UiRules.historyBack(clippedTree) == back, "An unlabelled history Back button is recognized at the header's left edge");
         UiRules.Node dateLike = historyRoot();
         dateLike.add(historyRow("Sample Name", "I arrive Jan 9", "Dec 12", 110));
         List<UiRules.Entry> dateEntries = UiRules.historyEntries(tree(dateLike), ACCOUNT);

@@ -247,8 +247,53 @@ final class UiRules {
                 if (combined != null) addEntry(entries, new Entry(combined.body, combined.date, n, n));
             }
         }
+        int contentTop = historyContentTop(tree);
+        int contentBottom = historyContentBottom(tree);
+        // The history WebView can retain rows behind its fixed header and
+        // below the scroll viewport. Only choose a row with a visible tap point.
+        entries.removeIf(entry -> entry.bodyNode.cy() < contentTop || entry.bodyNode.cy() >= contentBottom);
         entries.sort(Comparator.comparingInt((Entry e) -> e.row.top).thenComparingInt(e -> e.row.left));
         return entries;
+    }
+
+    private static Node historyViewport(Tree tree) {
+        for (Node node : tree.nodes) {
+            if (!node.resourceId.endsWith("scrollableDiv") || node.parent == null) continue;
+            Node viewport = node.parent;
+            if (viewport.occupiesScreen() && viewport.width() >= tree.width * .9
+                && viewport.height() >= tree.height * .4 && viewport.top > tree.height / 20) return viewport;
+        }
+        return null;
+    }
+
+    static int historyContentTop(Tree tree) {
+        Node viewport = historyViewport(tree);
+        if (viewport != null) return viewport.top;
+        Node sort = tree.topLabel("Newest to oldest", "Oldest to newest");
+        if (sort != null) return sort.bottom;
+        Node heading = tree.topLabel("Comment history");
+        return heading == null ? tree.height / 7 : heading.bottom;
+    }
+
+    static int historyContentBottom(Tree tree) {
+        Node viewport = historyViewport(tree);
+        return viewport != null ? viewport.bottom : tree.height - tree.height / 20;
+    }
+
+    static Node historyBack(Tree tree) {
+        if (!isHistory(tree)) return null;
+        Node labelled = tree.topLabel("Back", "Go back");
+        if (labelled != null && labelled.cx() < tree.width / 4) return labelled;
+        Node title = tree.topLabel("Comment history");
+        if (title == null) return null;
+        List<Node> unlabeled = new ArrayList<>();
+        for (Node node : tree.nodes) {
+            if (node.occupiesScreen() && node.clickable && node.className.endsWith("Button")
+                && node.label().isEmpty() && node.right < tree.width / 4
+                && Math.abs(node.cy() - title.cy()) < tree.height / 30
+                && node.height() <= tree.height / 8) addDistinct(unlabeled, node);
+        }
+        return unlabeled.size() == 1 ? unlabeled.get(0) : null;
     }
 
     private static Entry entryInGroup(Tree tree, Node group, Node author, Account account) {

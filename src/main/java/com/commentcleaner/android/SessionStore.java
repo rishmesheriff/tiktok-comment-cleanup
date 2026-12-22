@@ -23,4 +23,15 @@ final class SessionStore {
             .putInt("deleted", session.deleted).putInt("skipped", session.skipped())
             .putString("status", session.status).commit();
     }
+
+    static boolean reset(SharedPreferences prefs, String accountKey) {
+        SharedPreferences.Editor editor = prefs.edit().remove(preferenceKey(accountKey))
+            .putBoolean("journal_initialized", true)
+            .putInt("deleted", 0).putInt("skipped", 0).putString("status", "Ready to start.")
+            .remove("diagnostic");
+        if (accountKey.equals(prefs.getString("legacy.account", ""))) {
+            editor.remove("legacy.account").remove("legacy.deleted").remove("legacy.skipped").remove("legacy.status");
+        }
+        return editor.commit();
+    }
 }

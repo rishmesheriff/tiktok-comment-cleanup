@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.9
+
+- Add a dashboard Reset progress action with options to reset only or immediately begin a fresh unlimited cleanup.
+- Expose Check all remaining directly on the dashboard and offer a full sweep when resuming a skipped-only session.
+- Exclude hidden history rows using the WebView viewport and scroll overlapping pages to reduce missed entries.
+- Recognize the history Back button even if its accessibility label is absent.
+
 ## v1.8
 
 - Repeat unlimited history sweeps while verified deletion progress is made, recovering entries that appear after the history list refreshes.

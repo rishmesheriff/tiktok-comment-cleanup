@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
     private TextView permissionState, deletedCount, skippedCount, status, runChip, savedState, footerStatus;
     private TextView diagnosticHint;
     private Button permissionButton, startButton, stopButton, diagnosticButton, saveButton, reviewButton;
+    private Button resetButton, checkAllButton;
     private Button cleanupTab, guideTab;
     private ScrollView dashboardScroll, guideScroll;
     private LinearLayout footer;
@@ -154,7 +155,7 @@ public final class MainActivity extends Activity {
         title.setLetterSpacing(-.028f);
         brand.addView(title);
         brand.addView(text("Manage your TikTok comments", 12, MUTED, false));
-        TextView version = text("v1.8", 12, GREEN, true);
+        TextView version = text("v1.9", 12, GREEN, true);
         version.setGravity(Gravity.CENTER);
         version.setPadding(dp(9), dp(5), dp(9), dp(5));
         version.setBackground(shape(PALE, PALE, 9));
@@ -246,6 +247,21 @@ public final class MainActivity extends Activity {
         reviewButton.setBackground(ripple(0xFFDDEDE3, 0xFFDDEDE3, 10));
         reviewButton.setVisibility(View.GONE);
         p.addView(reviewButton, margin(0, 12, 0, 0, 42));
+        LinearLayout progressActions = new LinearLayout(this);
+        progressActions.setGravity(Gravity.CENTER_VERTICAL);
+        checkAllButton = button("Check all remaining", false, v -> requestRetry(true));
+        checkAllButton.setTextColor(MINT);
+        checkAllButton.setBackground(ripple(0xFF29574A, 0xFF497468, 10));
+        checkAllButton.setVisibility(View.GONE);
+        progressActions.addView(checkAllButton, new LinearLayout.LayoutParams(0, dp(42), 1));
+        resetButton = button("Reset progress", false, v -> requestReset());
+        resetButton.setTextColor(MINT);
+        resetButton.setBackground(ripple(DEEP_GREEN, 0xFF497468, 10));
+        resetButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+        resetParams.leftMargin = dp(6);
+        progressActions.addView(resetButton, resetParams);
+        p.addView(progressActions, margin(0, 9, 0, 0, -2));
         return p;
     }
 
@@ -420,7 +436,7 @@ public final class MainActivity extends Activity {
             "Pause temporarily stops the automation. Return to TikTok and tap Resume. If a brief notification interrupts a run, cleanup waits for TikTok to return before safely reopening Comment history.",
             "Skip moves past the comment currently being checked. Stop saves this account’s unfinished session. You can resume it from the Cleanup screen even after the app restarts.",
             "Review skipped comments shows the reason for each skip. The app checks locked or unavailable posts for comments that are still visible, including comment sheets with no video or Reply button.",
-            "The app waits for comments to load on unavailable posts and retries skipped entries. An unlimited cleanup checks history again while new deletions are found. Review skipped comments to retry those entries or check all remaining."), margin(0, 0, 0, 13));
+            "The app waits for comments to load on unavailable posts and retries skipped entries. Use Check all remaining to include every history entry, or Reset progress to clear the saved counts and start a new cleanup."), margin(0, 0, 0, 13));
 
         LinearLayout debug = guideCard("7", "Troubleshooting", "Optional USB debugging for support",
             "If the counter does not move, verify the selected TikTok account, display name, English language and Accessibility connection. Check that Comment history is open.",
@@ -502,6 +518,14 @@ public final class MainActivity extends Activity {
         CleanupSession saved = selectedSession();
         if (saved != null && saved.canResume()) {
             final String accountLabel = account;
+            if (saved.retryPass && !saved.sweepAll && saved.limit == 0) {
+                new AlertDialog.Builder(this).setTitle("Continue cleanup?")
+                    .setMessage("The saved session is checking skipped comments. Check all remaining to include every visible comment in your history.")
+                    .setNegativeButton("Cancel", null)
+                    .setNeutralButton("Resume skipped", (dialog, which) -> chooseTikTok(display, handle, RunChoice.RESUME))
+                    .setPositiveButton("Check all", (dialog, which) -> chooseTikTok(display, handle, RunChoice.SWEEP)).show();
+                return;
+            }
             new AlertDialog.Builder(this)
                 .setTitle("Resume saved cleanup?")
                 .setMessage("Account: " + accountLabel + "\n\n" + saved.deleted + " confirmed deletions and "
@@ -513,6 +537,37 @@ public final class MainActivity extends Activity {
             return;
         }
         confirmNewRun(display, handle, account);
+    }
+
+    private void requestReset() {
+        String display = displayName.getText().toString().trim();
+        String handle = cleanHandle(username.getText().toString());
+        String owner = CleanupSession.accountKey(display, handle);
+        new AlertDialog.Builder(this).setTitle("Reset cleanup progress?")
+            .setMessage("Clear the saved deletion count and skipped list for this account, and stop any running cleanup. A fresh cleanup will start at zero and check every remaining comment.")
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Reset only", (dialog, which) -> resetProgress(display, handle, owner, false))
+            .setPositiveButton("Reset & delete all", (dialog, which) -> resetProgress(display, handle, owner, true))
+            .show();
+    }
+
+    private void resetProgress(String display, String handle, String owner, boolean start) {
+        CleanupService service = CleanupService.get();
+        if (service != null && service.isRunning()) service.stop("Stopped by you.");
+        if (!SessionStore.reset(prefs, owner)) {
+            Toast.makeText(this, "Could not reset progress. Please try again.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        cachedSessionKey = cachedSessionValue = "";
+        cachedSession = null;
+        updateStatus();
+        if (!start) return;
+        if (CleanupService.get() == null) {
+            openAccessibility();
+            return;
+        }
+        saveAccount(false);
+        chooseTikTok(display, handle, RunChoice.ALL);
     }
 
     private void confirmNewRun(String display, String handle, String account) {
@@ -602,7 +657,7 @@ public final class MainActivity extends Activity {
         if (CleanupService.get() == null) { openAccessibility(); return; }
         saveAccount(false);
         CleanupSession run = selectedSession();
-        if (run == null || !run.hasManualRetryCandidates()) return;
+        if (run == null || (!sweepAll && !run.hasManualRetryCandidates())) return;
         String display = displayName.getText().toString().trim();
         String handle = cleanHandle(username.getText().toString());
         int retryCount = run.manualRetryCount();
@@ -701,6 +756,8 @@ public final class MainActivity extends Activity {
         reviewButton.setVisibility(run != null && run.skipped() > 0 ? View.VISIBLE : View.GONE);
         if (run != null && run.skipped() > 0) reviewButton.setText(run.skipped() == 1
             ? "Review skipped comment" : "Review " + run.skipped() + " skipped comments");
+        checkAllButton.setVisibility(!active && run != null ? View.VISIBLE : View.GONE);
+        resetButton.setVisibility(run != null || removed > 0 || missed > 0 ? View.VISIBLE : View.GONE);
         permissionState.setText(connected ? "Connected" : "Access needed");
         permissionState.setTextColor(connected ? GREEN : AMBER);
         permissionState.setBackground(shape(connected ? PALE : AMBER_BG, connected ? PALE : AMBER_BG, 10));
