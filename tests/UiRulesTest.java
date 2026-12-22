@@ -207,12 +207,46 @@ public final class UiRulesTest {
         lockedHistory.add(lockedRow);
         List<UiRules.Entry> lockedEntries = UiRules.historyEntries(tree(lockedHistory), ACCOUNT);
         check(lockedEntries.size() == 1 && UiRules.historyEntryUnavailable(tree(lockedHistory), lockedEntries.get(0)),
-            "A distinct private thumbnail can be skipped directly in history");
+            "A distinct private thumbnail identifies a locked post for further checking");
         UiRules.Node ordinaryHistory = historyRoot();
         ordinaryHistory.add(historyRow("Sample Name", "Private video", "Jan 9", 110));
         List<UiRules.Entry> ordinaryEntries = UiRules.historyEntries(tree(ordinaryHistory), ACCOUNT);
         check(ordinaryEntries.size() == 1 && !UiRules.historyEntryUnavailable(tree(ordinaryHistory), ordinaryEntries.get(0)),
             "A comment body resembling an unavailable label is not a locked thumbnail");
+
+        UiRules.Node blankVideo = root();
+        blankVideo.add(node("Video isn't available", 60, 40, 240, 30));
+        blankVideo.add(node("1 comment", 140, 250, 80, 31));
+        blankVideo.add(node("", "Close", "android.widget.ImageView", 325, 250, 25, 30, true, false, false));
+        blankVideo.add(node("Sample Name", 55, 302, 150, 20));
+        blankVideo.add(node("test", 55, 325, 130, 24));
+        blankVideo.add(node("10-05", 55, 352, 75, 20));
+        check(UiRules.commentsPanel(tree(blankVideo)), "A count and adjacent Close control identify the read-only comment sheet");
+        check(UiRules.findComment(tree(blankVideo), ACCOUNT, entries.get(0)) != null,
+            "An owned flat comment with a date can be matched on a blank video without Reply or input controls");
+        UiRules.Node wrongBlank = root();
+        wrongBlank.add(node("1 comment", 140, 250, 80, 31));
+        wrongBlank.add(node("", "Close", "android.widget.ImageView", 325, 250, 25, 30, true, false, false));
+        wrongBlank.add(node("Other user", 55, 302, 150, 20));
+        wrongBlank.add(node("test", 55, 325, 130, 24));
+        wrongBlank.add(node("10-05", 55, 352, 75, 20));
+        check(UiRules.findComment(tree(wrongBlank), ACCOUNT, entries.get(0)) == null,
+            "A matching comment on a blank video is rejected if another account owns it");
+        UiRules.Node unrelatedClose = root();
+        unrelatedClose.add(node("1 comment", 140, 250, 80, 31));
+        unrelatedClose.add(node("", "Close", "android.widget.ImageView", 325, 40, 25, 30, true, false, false));
+        unrelatedClose.add(node("Sample Name", 55, 302, 150, 20));
+        unrelatedClose.add(node("test", 55, 325, 130, 24));
+        unrelatedClose.add(node("10-05", 55, 352, 75, 20));
+        check(UiRules.findComment(tree(unrelatedClose), ACCOUNT, entries.get(0)) == null,
+            "An unrelated Close control cannot establish a read-only comment sheet");
+        UiRules.Node emptyLocked = root();
+        emptyLocked.add(node("1 comment", 140, 250, 80, 31));
+        emptyLocked.add(node("", "Close", "android.widget.ImageView", 325, 250, 25, 30, true, false, false));
+        emptyLocked.add(node("Be the first to comment on this video", 30, 490, 300, 28));
+        check(UiRules.commentsPanel(tree(emptyLocked)) && UiRules.emptyCommentPanel(tree(emptyLocked))
+            && UiRules.findComment(tree(emptyLocked), ACCOUNT, entries.get(0)) == null,
+            "A genuinely empty read-only sheet exposes no deletable comment");
 
         UiRules.Node menu = root();
         menu.add(node("Delete", 45, 500, 100, 45));

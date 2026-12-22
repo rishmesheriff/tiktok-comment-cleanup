@@ -154,7 +154,7 @@ public final class MainActivity extends Activity {
         title.setLetterSpacing(-.028f);
         brand.addView(title);
         brand.addView(text("Manage your TikTok comments", 12, MUTED, false));
-        TextView version = text("v1.5", 12, GREEN, true);
+        TextView version = text("v1.6", 12, GREEN, true);
         version.setGravity(Gravity.CENTER);
         version.setPadding(dp(9), dp(5), dp(9), dp(5));
         version.setBackground(shape(PALE, PALE, 9));
@@ -419,7 +419,8 @@ public final class MainActivity extends Activity {
             "The floating panel shows how many deletions were verified and how many history entries were skipped. Drag the counter at the top of the panel to move it out of the way.",
             "Pause temporarily stops the automation. Return to TikTok and tap Resume. If a brief notification interrupts a run, cleanup waits for TikTok to return before safely reopening Comment history.",
             "Skip moves past the comment currently being checked. Stop saves this account’s unfinished session. You can resume it from the Cleanup screen even after the app restarts.",
-            "Review skipped comments shows the reason for each skip. After the first pass, the app retries unverified entries once. Unavailable and manually skipped entries remain recorded. You can request another targeted retry from the report."), margin(0, 0, 0, 13));
+            "Review skipped comments shows the reason for each skip. The app checks locked or unavailable posts for comments that are still visible, including comment sheets with no video or Reply button.",
+            "After the first pass, the app retries unverified entries once. Older unavailable entries saved by version 1.5 are eligible for another check. You can request a targeted retry from the report."), margin(0, 0, 0, 13));
 
         LinearLayout debug = guideCard("7", "Troubleshooting", "Optional USB debugging for support",
             "If the counter does not move, verify the selected TikTok account, display name, English language and Accessibility connection. Check that Comment history is open.",

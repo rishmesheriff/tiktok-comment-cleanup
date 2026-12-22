@@ -25,7 +25,11 @@ public class FixtureActivity extends Activity {
     private static final String LONG_COMMENT = "This is a long sample comment that can appear collapsed on the video but complete in the original comment history.";
     private static final String RETRY_COMMENT = "Visible when retried";
     private static final String UNAVAILABLE_COMMENT = "Private sample post";
-    private static final List<String> INITIAL = Arrays.asList("test first", "100", "🥰", LONG_COMMENT, UNAVAILABLE_COMMENT, RETRY_COMMENT);
+    private static final String BLANK_VIDEO_COMMENT = "Still visible on a locked post";
+    private static final String BLANK_FLAT_COMMENT = "Still visible without reply controls";
+    private static final String EMPTY_SHEET_COMMENT = "Comment no longer accessible";
+    private static final List<String> INITIAL = Arrays.asList("test first", "100", "🥰", LONG_COMMENT,
+        BLANK_VIDEO_COMMENT, BLANK_FLAT_COMMENT, UNAVAILABLE_COMMENT, EMPTY_SHEET_COMMENT, RETRY_COMMENT);
     private final List<String> comments = new ArrayList<>(INITIAL);
     private final int initialCount = INITIAL.size();
     private String selected;
@@ -59,6 +63,13 @@ public class FixtureActivity extends Activity {
             row.setClickable(true);
             row.addView(text(ACCOUNT, 15));
             row.addView(text(comment + " Jan 9", 17));
+            if (BLANK_VIDEO_COMMENT.equals(comment) || BLANK_FLAT_COMMENT.equals(comment)) {
+                View thumbnail = new View(this);
+                thumbnail.setContentDescription("Private video");
+                LinearLayout.LayoutParams preview = new LinearLayout.LayoutParams(dp(44), dp(24));
+                preview.gravity = Gravity.RIGHT;
+                row.addView(thumbnail, preview);
+            }
             row.setOnClickListener(v -> showVideo(comment));
             list.addView(row);
         }
@@ -71,6 +82,11 @@ public class FixtureActivity extends Activity {
         video = true;
         selected = comment;
         LinearLayout page = base();
+        if (BLANK_VIDEO_COMMENT.equals(comment) || BLANK_FLAT_COMMENT.equals(comment)
+            || EMPTY_SHEET_COMMENT.equals(comment)) {
+            showReadOnlySheet(comment, page);
+            return;
+        }
         if (UNAVAILABLE_COMMENT.equals(comment)) {
             page.addView(text("Post unavailable", 21));
             page.addView(text("This post is currently set to private or has been removed.", 17));
@@ -107,6 +123,41 @@ public class FixtureActivity extends Activity {
     }
 
     private LinearLayout commentRow(String author, String body, boolean mine) {
+        return commentRow(author, body, mine, false);
+    }
+
+    private void showReadOnlySheet(String comment, LinearLayout page) {
+        page.addView(text("Video isn't available", 17));
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(100)));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView count = text(BLANK_FLAT_COMMENT.equals(comment) && comments.contains(comment) ? "2 comments" : "1 comment", 20);
+        count.setGravity(Gravity.CENTER);
+        header.addView(count, new LinearLayout.LayoutParams(0, dp(40), 1));
+        Button close = new Button(this);
+        close.setText("×");
+        close.setContentDescription("Close");
+        close.setOnClickListener(v -> showHistory());
+        header.addView(close, new LinearLayout.LayoutParams(dp(44), dp(40)));
+        page.addView(header);
+        if (EMPTY_SHEET_COMMENT.equals(comment) || !comments.contains(comment)) {
+            page.addView(text("Be the first to comment on this video", 16));
+        } else if (BLANK_FLAT_COMMENT.equals(comment)) {
+            page.addView(commentRow("Other Person", comment, false, true));
+            LinearLayout own = commentRow(ACCOUNT, comment, true, true);
+            while (own.getChildCount() > 0) {
+                View child = own.getChildAt(0);
+                own.removeViewAt(0);
+                page.addView(child);
+            }
+        } else {
+            page.addView(commentRow(ACCOUNT, comment, true, true));
+        }
+        Log.i("CleanupFixture", "Read-only comment sheet opened");
+        setContentView(page);
+    }
+
+    private LinearLayout commentRow(String author, String body, boolean mine, boolean readOnly) {
         LinearLayout row = base();
         row.setPadding(dp(10), dp(5), dp(10), dp(5));
         row.addView(text(author, 15));
@@ -117,7 +168,8 @@ public class FixtureActivity extends Activity {
                 new AlertDialog.Builder(this).setItems(new String[] {"Report", "Copy"}, (d, i) -> {}).show();
             } else {
                 boolean minimal = "🥰".equals(body);
-                String[] actions = minimal ? new String[] {"Delete comment"} : new String[] {"Copy", "Delete", "Add to Favorites"};
+                String[] actions = minimal ? new String[] {"Delete comment"}
+                    : readOnly ? new String[] {"Copy", "Delete"} : new String[] {"Copy", "Delete", "Add to Favorites"};
                 new AlertDialog.Builder(this).setItems(actions, (d, i) -> {
                     if ((minimal && i == 0) || (!minimal && i == 1)) {
                         if ("100".equals(body)) {
@@ -131,7 +183,7 @@ public class FixtureActivity extends Activity {
             return true;
         });
         row.addView(content);
-        row.addView(text("Reply", 13));
+        row.addView(text(readOnly ? "10-05" : "Reply", 13));
         return row;
     }
 

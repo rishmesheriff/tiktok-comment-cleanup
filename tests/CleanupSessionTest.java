@@ -26,6 +26,14 @@ public final class CleanupSessionTest {
         check(saved.skips.get(unicodeKey).body.equals("🙂\nSample comment"), "Skip text and Unicode survive serialization");
         check(CleanupSession.decode(encoded, "handle:someoneelse") == null, "Another account cannot restore this session");
         check(!saved.shouldVisit(unicodeKey) && !saved.shouldVisit("manual"), "Missing and manual entries stay deferred across restart");
+        CleanupSession migrated = CleanupSession.decode(encoded.replace("schema=2", "schema=1"), account);
+        check(migrated != null && migrated.skips.get(unicodeKey).reason == CleanupSession.Reason.UNVERIFIED,
+            "Old unavailable skips are eligible for a fresh check after upgrading");
+        check(migrated.skips.get("manual").reason == CleanupSession.Reason.MANUAL && migrated.skipped() == 3,
+            "Migration preserves confirmed counts and deliberate skips");
+        migrated.beginRetry(true);
+        check(migrated.shouldVisit(unicodeKey) && !migrated.shouldVisit("manual"),
+            "An explicit retry can recover an old locked-post comment without revisiting manual skips");
         saved.beginRetry(false);
         check(saved.retryPass && saved.rewindPending && saved.shouldVisit("retry"), "A retry pass reopens history and targets unverified entries");
         check(!saved.shouldVisit(unicodeKey) && !saved.shouldVisit("manual") && !saved.shouldVisit("new"), "Retry mode does not visit missing, manual or unrelated entries");

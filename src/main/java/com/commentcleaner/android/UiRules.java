@@ -350,7 +350,7 @@ final class UiRules {
             }
             // Some native TikTok rows expose their author and text as separate
             // siblings of a list. Require a directly adjacent account label,
-            // no intervening text, and a visible reply control for that row.
+            // no intervening text, and a reply control or read-only row date.
             if (!matched && nearbyOwner(tree, body, account)) {
                 addComment(result, new Comment(body, body, confidence));
             }
@@ -438,7 +438,7 @@ final class UiRules {
         }
         if (owners.size() != 1) return false;
         Node owner = owners.get(0);
-        boolean reply = false;
+        boolean reply = false, date = false;
         for (Node n : tree.nodes) {
             if (!n.occupiesScreen() || n == body || n == owner || n.contains(body)
                 || n.contains(owner) || body.contains(n) || owner.contains(n)) continue;
@@ -450,8 +450,10 @@ final class UiRules {
             }
             if (n.top >= body.bottom - 3 && n.top - body.bottom <= tree.height / 13
                 && (matches(n, "Reply") || lower(label).startsWith("reply to "))) reply = true;
+            if (n.top >= body.bottom - 3 && n.top - body.bottom <= tree.height / 20
+                && Math.abs(n.left - body.left) < tree.width * .12 && isDate(label)) date = true;
         }
-        return reply;
+        return reply || (date && readOnlyCommentsPanel(tree));
     }
 
     static Node commentsHeader(Tree tree) {
@@ -479,12 +481,25 @@ final class UiRules {
             if (matches(n, "Reply") || text.startsWith("reply to ")) reply = true;
             if (text.startsWith("comments will appear here") || matches(n, "Likes", "Comments")) extraLabel = true;
         }
-        return (header && (input || reply || extraLabel)) || (input && reply);
+        return (header && (input || reply || extraLabel)) || (input && reply) || readOnlyCommentsPanel(tree);
+    }
+
+    static boolean readOnlyCommentsPanel(Tree tree) {
+        Node heading = commentsHeader(tree);
+        if (heading == null || isHistory(tree)) return false;
+        for (Node close : tree.exactAll("Close", "Close comments", "Close comment panel")) {
+            // A blank/unavailable video may show a comment sheet with only a
+            // count, a Close button and existing comments. Its close control
+            // is on the same header row at the far right of the screen.
+            if (close.cx() >= tree.width * .83 && Math.abs(close.cy() - heading.cy()) <= tree.height / 28
+                && close.height() <= tree.height * .16 && close.width() <= tree.width * .19) return true;
+        }
+        return false;
     }
 
     static boolean unavailableComment(Tree tree) {
         return tree.has("Comment isn’t available", "Comment isn't available", "Comment is unavailable",
-            "Video unavailable", "This video is unavailable", "This video is private", "Post unavailable",
+            "Video unavailable", "Video isn’t available", "Video isn't available", "This video is unavailable", "This video is private", "Post unavailable",
             "This post is currently set to private or has been removed.");
     }
 

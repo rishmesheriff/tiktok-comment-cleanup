@@ -376,11 +376,7 @@ public final class CleanupService extends AccessibilityService {
         for (UiRules.Entry entry : entries) {
             if (!session.shouldVisit(entry.key)) continue;
             target = entry;
-            if (UiRules.historyEntryUnavailable(t, entry)) {
-                defer(CleanupSession.Reason.UNAVAILABLE, "TikTok marks this video as unavailable in Comment history.");
-                transition(Stage.HISTORY, "Skipping the unavailable history entry…", 200);
-                return;
-            }
+            boolean lockedPost = UiRules.historyEntryUnavailable(t, entry);
             beforeCount = countKey(entries, entry.key);
             deleteNotice = false;
             unavailableNotice = false;
@@ -399,7 +395,8 @@ public final class CleanupService extends AccessibilityService {
             sameScrolls = 0;
             setStatus("Opening your next comment…");
             if (tap(snap, entry.bodyNode, entry.row)) {
-                transition(Stage.OPEN, "Locating your comment on the video…", 750);
+                transition(Stage.OPEN, lockedPost ? "Checking comments on the unavailable post…"
+                    : "Locating your comment on the post…", 750);
             } else {
                 defer("Could not open this history entry.");
                 transition(Stage.HISTORY, "Moving to the next history entry…", 650);
@@ -483,11 +480,8 @@ public final class CleanupService extends AccessibilityService {
             }
             return;
         }
-        if (unavailableNotice || UiRules.unavailableComment(t)
-            || (elapsed() >= 1500 && UiRules.emptyCommentPanel(t))) {
-            skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "TikTok reports this comment is unavailable. Moving to the next one.");
-            return;
-        }
+        // A missing video does not imply that its comments are inaccessible.
+        // Match the visible comment before considering the unavailable notice.
         UiRules.Comment comment = UiRules.findComment(t, account, target);
         if (comment != null) {
             setStatus("Matched your name and comment text.");
@@ -501,12 +495,24 @@ public final class CleanupService extends AccessibilityService {
             }
             return;
         }
-        if (!UiRules.commentsPanel(t)) {
+        boolean panelVisible = UiRules.commentsPanel(t);
+        boolean postUnavailable = unavailableNotice || UiRules.unavailableComment(t);
+        if (elapsed() >= 2000 && UiRules.emptyCommentPanel(t)) {
+            skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "TikTok opened the comment sheet, but the comment is missing.");
+            return;
+        }
+        if (!panelVisible) {
             UiRules.Node button = UiRules.commentsButton(t);
             if (button != null && findScrolls == 0 && elapsed() > 900) {
                 findScrolls = 1;
                 tap(snap, button, null);
                 settle();
+                return;
+            }
+            // Give TikTok time to open the read-only comment sheet even if
+            // a private or removed video is reported immediately.
+            if (postUnavailable && button == null && elapsed() >= 3200) {
+                skipAndReturn(CleanupSession.Reason.UNAVAILABLE, "TikTok did not expose a comment sheet for this unavailable post.");
                 return;
             }
         } else if (elapsed() > 2800 && findScrolls < 4) {
@@ -518,10 +524,11 @@ public final class CleanupService extends AccessibilityService {
             return;
         }
         if (elapsed() > 11500) {
-            remember(snap, "Comment or its author was not readable on the video");
+            remember(snap, "Comment or its author was not readable on the post");
             skipAndReturn("Could not verify the comment and its owner. Skipping it.");
         } else {
-            setStatus("Finding the exact comment from your history…");
+            setStatus(postUnavailable ? "Checking whether your comment is still available…"
+                : "Finding the exact comment from your history…");
         }
     }
 
@@ -928,7 +935,7 @@ public final class CleanupService extends AccessibilityService {
         // Retained only on-device. The user can explicitly copy this snapshot
         // from the app if they want to share it for troubleshooting.
         UiRules.Tree t = snapshot.tree;
-        StringBuilder detail = new StringBuilder("Comment Cleanup 1.5\n");
+        StringBuilder detail = new StringBuilder("Comment Cleanup 1.6\n");
         detail.append(reason).append("\nStage: ").append(stage)
             .append(" · Delete attempts: ").append(deleteAttempts)
             .append(" · Long-press attempts: ").append(holdAttempts)

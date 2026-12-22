@@ -20,7 +20,7 @@ Comment Cleanup is a native Android application with a single activity, an Acces
 flowchart TD
     A[Confirm account and run limit] --> B[Open Comment history]
     B --> C{Owned history entry available?}
-    C -->|Yes| D[Open its video]
+    C -->|Yes| D[Open its post and comment sheet]
     C -->|No more entries| R{Unverified first-pass entries?}
     D --> E{Author and text verified?}
     E -->|Yes| F[Long-press and locate Delete]
@@ -39,11 +39,17 @@ flowchart TD
 
 Every action is based on a fresh accessibility snapshot. Where a comment is missing or the visible evidence does not establish the configured owner, the service records its category and reason in the cleanup journal. It uses a confirmed deletion notice or evidence that the comment and corresponding history row disappeared before counting a deletion. The sample fixture includes another author's identical text so that the selection logic can be checked independently of the live TikTok application.
 
+## Comments on unavailable posts
+
+A lock icon in Comment history or an unavailable-video message may coexist with a visible, deletable comment. The service opens these entries and attempts to match the actual comment first. It recognizes a read-only sheet by its comment-count heading and a Close button on the same header row. Its matching rules require the configured owner and comment text, with adjacent date evidence for flat comment rows where the Reply action is absent. An explicit empty sheet or unavailable post without an exposed comment sheet is recorded as unavailable after a loading delay.
+
 ## Session recovery and retries
 
 Each account journal stores confirmed deletions, the requested limit, unresolved skips, the current retry pass, and any pending deletion checkpoint. A deletion is checkpointed before activating its Delete control and cleared after verified deletion or a recorded skip. An incomplete session is resumed explicitly from the dashboard. If its process was terminated with a pending deletion, that entry is treated as unverified until it can be reviewed again.
 
 The first history pass skips entries already in the journal. When it reaches the end, an extra pass is made only over eligible unverified entries. Each is attempted once in that pass. An unavailable post and a manual skip are excluded. The retry result is stored in the same journal, and a verified deletion resolves the corresponding skip. The report also supports an explicit follow-up retry. The history key uses comment body and displayed posting date, so identical text posted on the same date may remain ambiguous when TikTok does not expose a unique identifier.
+
+On upgrade from v1.5, old unavailable records are migrated to the unverified category so they receive one additional check with the read-only sheet rules introduced in v1.6. The existing session count and manual skips are preserved, and the original reason remains visible in the review dialog.
 
 When TikTok leaves the foreground briefly, the service waits up to 20 seconds. On return, it uses a fresh snapshot to recover through Comment history rather than continuing a stale menu action. An unconfirmed interrupted deletion remains a retryable record. A longer interruption or an explicit user pause requires manual resume.
 

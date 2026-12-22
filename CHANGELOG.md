@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6
+
+- Open locked history entries and check for visible comments even if the associated video or post is unavailable.
+- Recognize read-only comment sheets with a comment count and aligned Close control. Match the configured account and comment text using dated rows where Reply controls are missing.
+- Prefer a verified comment match over the unavailable-post notice. Skip an entry only after the comment sheet is missing, empty, or cannot be verified.
+- Make v1.5 unavailable records eligible for another targeted retry while preserving their prior diagnostic reason and deletion totals.
+- Add tests for locked-post comments, empty read-only sheets, other-account matches and previous-journal migration.
+
 ## v1.5
 
 - Persist cleanup sessions by account, with a resume action that retains the original confirmed count, skip list and run limit.

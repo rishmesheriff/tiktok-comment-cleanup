@@ -135,7 +135,7 @@ final class CleanupSession {
 
     String encode() {
         Properties properties = new Properties();
-        properties.setProperty("schema", "1");
+        properties.setProperty("schema", "2");
         properties.setProperty("account", accountKey);
         properties.setProperty("deleted", Integer.toString(deleted));
         properties.setProperty("limit", Integer.toString(limit));
@@ -173,7 +173,9 @@ final class CleanupSession {
         try {
             Properties properties = new Properties();
             properties.load(new ByteArrayInputStream(encoded.getBytes(StandardCharsets.ISO_8859_1)));
-            if (!"1".equals(properties.getProperty("schema")) || !accountKey.equals(properties.getProperty("account"))) return null;
+            String schema = properties.getProperty("schema");
+            boolean previousVersion = "1".equals(schema);
+            if ((!previousVersion && !"2".equals(schema)) || !accountKey.equals(properties.getProperty("account"))) return null;
             CleanupSession session = new CleanupSession(accountKey, Integer.parseInt(properties.getProperty("limit", "0")));
             session.deleted = Math.max(0, Integer.parseInt(properties.getProperty("deleted", "0")));
             session.completed = Boolean.parseBoolean(properties.getProperty("completed"));
@@ -189,9 +191,18 @@ final class CleanupSession {
                 String key = properties.getProperty(prefix + "key", "");
                 if (key.isEmpty()) continue;
                 Reason reason = Reason.valueOf(properties.getProperty(prefix + "reason"));
+                String detail = properties.getProperty(prefix + "detail", "");
+                boolean retried = Boolean.parseBoolean(properties.getProperty(prefix + "retried"));
+                // Earlier versions could mark a locked post unavailable before
+                // checking its read-only comment sheet. Revisit those records
+                // exactly once with the new matching rules, preserving the reason.
+                if (previousVersion && reason == Reason.UNAVAILABLE) {
+                    reason = Reason.UNVERIFIED;
+                    detail = "Previously marked unavailable; the comment may still be accessible. Previous result: " + detail;
+                    retried = false;
+                }
                 session.skips.put(key, new SkippedEntry(key, properties.getProperty(prefix + "body", ""),
-                    properties.getProperty(prefix + "date", ""), reason, properties.getProperty(prefix + "detail", ""),
-                    Boolean.parseBoolean(properties.getProperty(prefix + "retried"))));
+                    properties.getProperty(prefix + "date", ""), reason, detail, retried));
             }
             return session;
         } catch (IOException | RuntimeException invalid) {
