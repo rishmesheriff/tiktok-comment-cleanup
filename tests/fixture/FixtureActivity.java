@@ -32,8 +32,9 @@ public class FixtureActivity extends Activity {
     private static final String BLANK_FLAT_COMMENT = "Still visible without reply controls";
     private static final String EMPTY_SHEET_COMMENT = "Comment no longer accessible";
     private static final String STICKER_COMMENT = "[Sticker]";
+    private static final String MENTION_COMMENT = "@example @another";
     private static final List<String> INITIAL = Arrays.asList("test first", "100", "🥰", LONG_COMMENT,
-        BLANK_VIDEO_COMMENT, BLANK_FLAT_COMMENT, STICKER_COMMENT, UNAVAILABLE_COMMENT, EMPTY_SHEET_COMMENT, RETRY_COMMENT);
+        BLANK_VIDEO_COMMENT, BLANK_FLAT_COMMENT, STICKER_COMMENT, MENTION_COMMENT, UNAVAILABLE_COMMENT, EMPTY_SHEET_COMMENT, RETRY_COMMENT);
     private final List<String> comments = new ArrayList<>(INITIAL);
     private final int initialCount = INITIAL.size();
     private String selected;
@@ -209,6 +210,25 @@ public class FixtureActivity extends Activity {
         row.setPadding(dp(10), dp(5), dp(10), dp(5));
         row.addView(text(author, 15));
         TextView content = text(LONG_COMMENT.equals(body) ? "This is a long sample comment that can appear collapsed… more" : body, 17);
+        if (MENTION_COMMENT.equals(body)) {
+            content.setTextColor(0xFF275AC3);
+            content.setOnLongClickListener(view -> {
+                Log.e("CleanupFixture", "ERROR: linked mention was long-pressed instead of its date");
+                new AlertDialog.Builder(this).setMessage("Open profile").setPositiveButton("Close", null).show();
+                return true;
+            });
+            row.addView(content);
+            TextView date = text("01-09", 13);
+            date.setOnLongClickListener(view -> {
+                if (mine) new AlertDialog.Builder(this).setItems(new String[] {"Copy", "Delete"},
+                    (d, i) -> { if (i == 1) removeComment(body); }).show();
+                else Log.e("CleanupFixture", "ERROR: long pressed another author's mention date");
+                return true;
+            });
+            row.addView(date);
+            row.addView(text("Reply", 13));
+            return row;
+        }
         content.setOnLongClickListener(view -> {
             if (!mine) {
                 Log.e("CleanupFixture", "ERROR: long pressed another user's comment");

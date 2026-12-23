@@ -865,17 +865,17 @@ public final class CleanupService extends AccessibilityService {
     }
 
     private boolean hold(Snapshot snap, UiRules.Comment comment, int attempt) {
-        if (!snap.isCurrent(this) || !snap.matches(comment.body)) return false;
+        if (!snap.isCurrent(this) || !snap.matches(comment.body) || !snap.matches(comment.pressNode)) return false;
         // TikTok can report a successful native long-click without displaying
         // its menu. Try a real on-screen press first, then the native action,
         // and one alternate in-bounds press if necessary.
-        if (attempt == 1) {
+        if (attempt == 1 && comment.pressNode == comment.body) {
             for (UiRules.Node n = comment.body; n != null; n = n.parent) {
                 if (n.longClickable && snap.action(n, AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true;
                 if (n == comment.row) break;
             }
         }
-        UiRules.Node body = comment.body;
+        UiRules.Node body = comment.pressNode;
         boolean compound = body == comment.row && body.height() > dp(60);
         float x = attempt >= 2 ? body.cx() : body.left
             + Math.min(body.width() * .40f, dp(compound ? 75 : 24));
@@ -992,7 +992,7 @@ public final class CleanupService extends AccessibilityService {
         // Retained only on-device. The user can explicitly copy this snapshot
         // from the app if they want to share it for troubleshooting.
         UiRules.Tree t = snapshot.tree;
-        StringBuilder detail = new StringBuilder("Comment Cleanup 1.9\n");
+        StringBuilder detail = new StringBuilder("Comment Cleanup 2.0\n");
         detail.append(reason).append("\nStage: ").append(stage)
             .append(" · Delete attempts: ").append(deleteAttempts)
             .append(" · Long-press attempts: ").append(holdAttempts)

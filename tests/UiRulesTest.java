@@ -42,6 +42,15 @@ public final class UiRulesTest {
         return row;
     }
 
+    private static UiRules.Node timedHistoryRow(String author, String body, String time, int y) {
+        UiRules.Node row = new UiRules.Node(nextId++, "", "", "android.view.View", "commentZone",
+            15, y, 294, y + 80, true, true, false, false);
+        row.add(node(author, 62, y + 2, 120, 17));
+        row.add(node(body, 62, y + 24, 220, 38));
+        row.add(node(time, 62, y + 62, 220, 18));
+        return row;
+    }
+
     private static UiRules.Node panelRoot() {
         UiRules.Node root = root();
         root.add(node("Comments 3", 20, 255, 100, 30));
@@ -100,6 +109,28 @@ public final class UiRulesTest {
         check(UiRules.historyContentTop(clippedTree) == 120 && UiRules.historyContentBottom(clippedTree) == 680,
             "Scroll bounds use the actual history viewport rather than the hidden WebView list bounds");
         check(UiRules.historyBack(clippedTree) == back, "An unlabelled history Back button is recognized at the header's left edge");
+
+        UiRules.Node groupedHistory = root();
+        groupedHistory.add(node("Comment history", 100, 28, 160, 31));
+        groupedHistory.add(node("Oldest to newest", 12, 70, 125, 24));
+        UiRules.Node groupedViewport = node("", "", "android.view.View", 0, 100, 360, 620, false, false, true);
+        UiRules.Node groupedList = new UiRules.Node(nextId++, "", "", "android.view.View", "scrollableDiv",
+            0, 100, 360, 720, true, false, false, false);
+        groupedHistory.add(groupedViewport);
+        groupedViewport.add(groupedList);
+        groupedList.add(node("May 7, 2022", 15, 110, 330, 24));
+        groupedList.add(timedHistoryRow("Sample Name", "Same comment", "11:57 AM", 145));
+        groupedList.add(timedHistoryRow("Sample Name", "Same comment", "12:34 PM", 240));
+        groupedList.add(node("May 10, 2022", 15, 340, 330, 24));
+        groupedList.add(timedHistoryRow("Sample Name", "12:34 AM", "1:59 AM", 380));
+        groupedList.add(timedHistoryRow("Other user", "Other comment", "2:50 AM", 475));
+        List<UiRules.Entry> groupedEntries = UiRules.historyEntries(tree(groupedHistory), ACCOUNT);
+        check(groupedEntries.size() == 3, "Date-section history exposes the three owned timed rows");
+        check(groupedEntries.get(0).body.equals("Same comment") && groupedEntries.get(0).date.equals("May 7, 2022"),
+            "The separate posting time is excluded from the comment and its section date is retained");
+        check(!groupedEntries.get(0).key.equals(groupedEntries.get(1).key), "Duplicate comments on the same day keep distinct posting-time keys");
+        check(groupedEntries.get(2).body.equals("12:34 AM") && groupedEntries.get(2).date.equals("May 10, 2022"),
+            "A comment that looks like a time remains intact under the next date heading");
         UiRules.Node dateLike = historyRoot();
         dateLike.add(historyRow("Sample Name", "I arrive Jan 9", "Dec 12", 110));
         List<UiRules.Entry> dateEntries = UiRules.historyEntries(tree(dateLike), ACCOUNT);
@@ -131,6 +162,20 @@ public final class UiRulesTest {
         noOwner.add(videoComment("Other user", "test", 405));
         check(UiRules.findComment(tree(noOwner), ACCOUNT, entries.get(0)) == null,
             "Matching text owned by another account cannot be deleted");
+
+        UiRules.Node mentionPanel = panelRoot();
+        UiRules.Node mentionRow = group(295, 120, false);
+        mentionRow.add(node("Sample Name", 50, 300, 120, 22));
+        UiRules.Node linkedBody = node("@example @another", "", "android.widget.TextView", 50, 325, 245, 36, true, true, false);
+        mentionRow.add(linkedBody);
+        UiRules.Node linkedDate = node("2022-05-07", 50, 369, 90, 24);
+        mentionRow.add(linkedDate);
+        mentionRow.add(node("Reply", 150, 369, 48, 22));
+        mentionPanel.add(mentionRow);
+        UiRules.Entry mentionEntry = new UiRules.Entry("@example @another", "May 7, 2022", null, null);
+        UiRules.Comment mentionMatch = UiRules.findComment(tree(mentionPanel), ACCOUNT, mentionEntry);
+        check(mentionMatch != null && mentionMatch.body == linkedBody && mentionMatch.pressNode == linkedDate,
+            "A verified mention comment opens its menu from the matching date rather than the clickable name");
 
         UiRules.Node recyclerRoot = panelRoot();
         UiRules.Node recycler = node("", "", "androidx.recyclerview.widget.RecyclerView",

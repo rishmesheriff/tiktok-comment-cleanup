@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0
+
+- Support newer date-grouped Comment history layouts with separate posting times.
+- Retain section dates and posting times so repeated comments on the same day can be distinguished.
+- Open menus from the matching date on verified comments containing linked @mentions.
+
 ## v1.9
 
 - Add a dashboard Reset progress action with options to reset only or immediately begin a fresh unlimited cleanup.

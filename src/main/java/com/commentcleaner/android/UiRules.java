@@ -16,6 +16,7 @@ final class UiRules {
         "|\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}[-/]\\d{1,2}(?:[-/]\\d{2,4})?)"
     );
     private static final Pattern DATE_SUFFIX = Pattern.compile("(?i)^(.+?)\\s+(?:" + DATE.pattern() + ")$");
+    private static final Pattern POSTING_TIME = Pattern.compile("(?i)(?:[01]?\\d|2[0-3]):[0-5]\\d(?:\\s*(?:AM|PM))?");
     private static final Pattern COMMENTS_HEADER = Pattern.compile(
         "(?i)(?:comments?(?:[ ,:]+[\\d.,kmb]+)?|[\\d.,kmb]+\\s+comments?)");
     private static final Pattern COMMENTS_BUTTON = Pattern.compile(
@@ -179,21 +180,28 @@ final class UiRules {
         final String body, date, key;
         final Node row, bodyNode;
         Entry(String body, String date, Node row, Node bodyNode) {
+            this(body, date, "", row, bodyNode);
+        }
+        Entry(String body, String date, String time, Node row, Node bodyNode) {
             this.body = body;
             this.date = date;
-            this.key = lower(body) + "\u0001" + lower(date);
+            this.key = lower(body) + "\u0001" + lower(date) + (time.isEmpty() ? "" : "\u0001" + lower(time));
             this.row = row;
             this.bodyNode = bodyNode;
         }
     }
 
     static final class Comment {
-        final Node body, row;
+        final Node body, row, pressNode;
         final int confidence;
         Comment(Node body, Node row) { this(body, row, 2); }
         Comment(Node body, Node row, int confidence) {
+            this(body, row, body, confidence);
+        }
+        Comment(Node body, Node row, Node pressNode, int confidence) {
             this.body = body;
             this.row = row;
+            this.pressNode = pressNode;
             this.confidence = confidence;
         }
     }
@@ -297,6 +305,8 @@ final class UiRules {
     }
 
     private static Entry entryInGroup(Tree tree, Node group, Node author, Account account) {
+        Entry grouped = groupedHistoryEntry(tree, group, author, account);
+        if (grouped != null) return grouped;
         List<Node> members = tree.descendants(group);
         List<Node> authors = new ArrayList<>();
         String date = "";
@@ -360,6 +370,48 @@ final class UiRules {
         return new Entry(chosen.body, chosen.date.isEmpty() ? date : chosen.date, group, chosen.source);
     }
 
+    private static Entry groupedHistoryEntry(Tree tree, Node row, Node author, Account account) {
+        // Newer TikTok history uses a separate section heading (e.g. May 7,
+        // 2022) followed by clickable commentZone rows with a posting time.
+        if (!row.resourceId.endsWith("commentZone") || !row.clickable) return null;
+        List<Node> members = tree.descendants(row);
+        List<Node> owners = new ArrayList<>();
+        Node time = null;
+        for (Node member : members) {
+            if (!member.occupiesScreen()) continue;
+            if (account.matches(member)) addDistinct(owners, member);
+            if (member.top >= author.bottom - 2 && member.cx() >= author.left
+                && POSTING_TIME.matcher(member.label()).matches()
+                && (time == null || member.top > time.top)) time = member;
+        }
+        if (owners.size() != 1 || time == null) return null;
+        List<Node> bodies = new ArrayList<>();
+        for (Node member : members) {
+            if (member == time || member == author || !member.occupiesScreen() || !member.children.isEmpty()
+                || member.label().isEmpty() || member.top < author.bottom - 2
+                || member.bottom > time.top + 2 || member.right <= author.left) continue;
+            addDistinct(bodies, member);
+        }
+        if (bodies.size() != 1) return null;
+        Node body = bodies.get(0);
+        // The section header can be above the visible viewport but still
+        // present as a sibling in the accessibility tree. Its date, and the
+        // row's own time, distinguish repeated comments on different days.
+        String sectionDate = "";
+        if (row.parent != null) {
+            int index = row.parent.children.indexOf(row);
+            for (int i = index - 1; i >= 0; i--) {
+                Node previous = row.parent.children.get(i);
+                if (!previous.clickable && previous.className.endsWith("TextView")
+                    && isDate(previous.label()) && (!previous.occupiesScreen() || previous.width() >= tree.width * .65)) {
+                    sectionDate = previous.label();
+                    break;
+                }
+            }
+        }
+        return new Entry(body.label(), sectionDate, time.label(), row, body);
+    }
+
     private static Piece compositeHistory(String value, Account account, Node node) {
         // Newlines often separate the author's label and the comment in an accessible row.
         for (int i = Math.min(value.length() - 2, 140); i >= 1; i--) {
@@ -416,7 +468,28 @@ final class UiRules {
             .thenComparingInt(c -> c.body.top));
         if (result.isEmpty()) return null;
         if (result.get(0).confidence == 1 && result.size() > 1) return null;
-        return result.get(0);
+        Comment selected = result.get(0);
+        if (wanted.matches("(?s).*?(?:^|\\s)@[\\p{L}\\p{N}_.]+.*")) {
+            Node date = commentActionDate(tree, selected, entry.date);
+            if (date != null) return new Comment(selected.body, selected.row, date, selected.confidence);
+        }
+        return selected;
+    }
+
+    private static Node commentActionDate(Tree tree, Comment comment, String postingDate) {
+        // Pressing linked @mentions can navigate to a profile. The posting
+        // date beneath the verified comment exposes the comment's own menu.
+        List<Node> dates = new ArrayList<>();
+        Node body = comment.body;
+        for (Node node : tree.nodes) {
+            if (!node.occupiesScreen() || node.top < body.bottom - 3
+                || node.top - body.bottom > tree.height / 20
+                || Math.abs(node.left - body.left) > tree.width / 12) continue;
+            boolean confirmed = postingDate.isEmpty() ? comment.row.contains(node) && isDate(node.label())
+                : samePostingDate(postingDate, node.label());
+            if (confirmed) addDistinct(dates, node);
+        }
+        return dates.size() == 1 ? dates.get(0) : null;
     }
 
     private static Comment findStickerComment(Tree tree, Account account, Entry entry, int panelTop) {

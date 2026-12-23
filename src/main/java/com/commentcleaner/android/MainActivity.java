@@ -155,7 +155,7 @@ public final class MainActivity extends Activity {
         title.setLetterSpacing(-.028f);
         brand.addView(title);
         brand.addView(text("Manage your TikTok comments", 12, MUTED, false));
-        TextView version = text("v1.9", 12, GREEN, true);
+        TextView version = text("v2.0", 12, GREEN, true);
         version.setGravity(Gravity.CENTER);
         version.setPadding(dp(9), dp(5), dp(9), dp(5));
         version.setBackground(shape(PALE, PALE, 9));
