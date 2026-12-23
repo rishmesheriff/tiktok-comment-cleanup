@@ -1,10 +1,21 @@
-# Comment Cleanup for TikTok
+<p align="center">
+  <img src="docs/branding/banner.png" width="100%" alt="Comment Cleanup: clear your TikTok comment history with on-device Android automation and saved progress.">
+</p>
 
-**An Android utility for removing your own TikTok comments directly from your comment history.**
+<h1 align="center">
+  <img src="docs/branding/logo.png" width="36" height="36" alt=""> Comment Cleanup for TikTok
+</h1>
+
+<p align="center"><strong>An Android utility for removing your own TikTok comments directly from your comment history.</strong></p>
+
+<p align="center">
+  <strong><a href="https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.9.apk">Download v1.9 APK</a></strong>
+  &nbsp;·&nbsp; <a href="#getting-started">Installation guide</a>
+  &nbsp;·&nbsp; <a href="#build-from-source">Build from source</a>
+  &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a>
+</p>
 
 Comment Cleanup was built to make reviewing and deleting a large comment history practical on a phone. It uses Android Accessibility to follow the same visible controls you would use manually, checks the selected account and comment text, and moves to the next entry when a comment is unavailable or cannot be verified.
-
-**[Download Comment Cleanup v1.9 (APK)](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v1.9.apk)** · [Installation guide](#getting-started) · [Build from source](#build-from-source) · [Changelog](CHANGELOG.md)
 
 | Version | Platform | Implementation |
 | --- | --- | --- |
