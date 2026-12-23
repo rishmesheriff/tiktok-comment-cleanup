@@ -12,6 +12,8 @@ import java.util.Properties;
 
 /** Account-scoped cleanup progress, independent of Android views and gestures. */
 final class CleanupSession {
+    private static final int MAX_AUTOMATIC_RETRIES = 2;
+
     enum Reason {
         UNAVAILABLE("Unavailable"), UNVERIFIED("Needs verification"), MANUAL("Skipped by you");
 
@@ -23,18 +25,25 @@ final class CleanupSession {
         final String key, body, date, detail;
         final Reason reason;
         final boolean retried;
+        final int retryAttempts;
 
-        SkippedEntry(String key, String body, String date, Reason reason, String detail, boolean retried) {
+        SkippedEntry(String key, String body, String date, Reason reason, String detail, boolean retried,
+                     int retryAttempts) {
             this.key = key;
             this.body = body;
             this.date = date;
             this.reason = reason;
             this.detail = detail;
             this.retried = retried;
+            this.retryAttempts = retryAttempts;
         }
 
         SkippedEntry withRetry(boolean attempted, String message) {
-            return new SkippedEntry(key, body, date, reason, message, attempted);
+            return new SkippedEntry(key, body, date, reason, message, attempted, retryAttempts);
+        }
+
+        SkippedEntry resetRetries() {
+            return new SkippedEntry(key, body, date, reason, detail, false, 0);
         }
     }
 
@@ -96,7 +105,7 @@ final class CleanupSession {
             limit = 0;
             for (Map.Entry<String, SkippedEntry> record : skips.entrySet()) {
                 SkippedEntry entry = record.getValue();
-                if (entry.reason != Reason.MANUAL) record.setValue(entry.withRetry(false, entry.detail));
+                if (entry.reason != Reason.MANUAL) record.setValue(entry.resetRetries());
             }
         }
     }
@@ -119,19 +128,24 @@ final class CleanupSession {
         rewindPending = true;
         for (Map.Entry<String, SkippedEntry> record : skips.entrySet()) {
             SkippedEntry entry = record.getValue();
-            if (entry.reason == Reason.UNVERIFIED) record.setValue(entry.withRetry(false, entry.detail));
+            if (entry.reason == Reason.UNVERIFIED && entry.retryAttempts < MAX_AUTOMATIC_RETRIES) {
+                record.setValue(entry.withRetry(false, entry.detail));
+            }
         }
         return true;
     }
 
     private static SkippedEntry recheckUnavailable(SkippedEntry entry) {
         return new SkippedEntry(entry.key, entry.body, entry.date, Reason.UNVERIFIED,
-            "Previously marked unavailable; checking for a comment sheet that may load later. Previous result: " + entry.detail, false);
+            "Previously marked unavailable; checking for a comment sheet that may load later. Previous result: " + entry.detail, false, 0);
     }
 
     void skip(String key, String body, String date, Reason reason, String detail) {
         if (key.isEmpty()) return;
-        skips.put(key, new SkippedEntry(key, body, date, reason, detail, retryPass));
+        SkippedEntry previous = skips.get(key);
+        int attempts = previous == null ? 0 : Math.min(MAX_AUTOMATIC_RETRIES,
+            previous.retryAttempts + (retryPass ? 1 : 0));
+        skips.put(key, new SkippedEntry(key, body, date, reason, detail, retryPass, attempts));
         clearPending();
     }
 
@@ -192,6 +206,7 @@ final class CleanupSession {
             properties.setProperty(prefix + "reason", entry.reason.name());
             properties.setProperty(prefix + "detail", entry.detail);
             properties.setProperty(prefix + "retried", Boolean.toString(entry.retried));
+            properties.setProperty(prefix + "retryAttempts", Integer.toString(entry.retryAttempts));
         }
         try {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -231,11 +246,13 @@ final class CleanupSession {
                 Reason reason = Reason.valueOf(properties.getProperty(prefix + "reason"));
                 String detail = properties.getProperty(prefix + "detail", "");
                 boolean retried = Boolean.parseBoolean(properties.getProperty(prefix + "retried"));
+                int retryAttempts = Math.max(0, Math.min(MAX_AUTOMATIC_RETRIES,
+                    Integer.parseInt(properties.getProperty(prefix + "retryAttempts", retried ? "1" : "0"))));
                 // Earlier versions could mark a locked post unavailable before
                 // checking its read-only comment sheet. Revisit those records
                 // exactly once with the new matching rules, preserving the reason.
                 SkippedEntry entry = new SkippedEntry(key, properties.getProperty(prefix + "body", ""),
-                    properties.getProperty(prefix + "date", ""), reason, detail, retried);
+                    properties.getProperty(prefix + "date", ""), reason, detail, retried, retryAttempts);
                 session.skips.put(key, previousVersion && reason == Reason.UNAVAILABLE ? recheckUnavailable(entry) : entry);
             }
             return session;

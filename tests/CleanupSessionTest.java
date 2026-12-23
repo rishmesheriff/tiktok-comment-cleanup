@@ -65,6 +65,23 @@ public final class CleanupSessionTest {
             "A productive sweep checks history again after restarting");
         check(!sweep.shouldVisit("missing-in-sweep"), "Repeated sweeps respect already retried missing comments");
         check(!sweep.repeatSweepAfterProgress(), "Repeated sweeps stop once no additional deletion is confirmed");
+        CleanupSession recurring = new CleanupSession(account, 0);
+        recurring.skip("recurring", "Unavailable in every visit", "Jan 9", CleanupSession.Reason.UNVERIFIED, "No matching comment");
+        recurring.beginAutomaticSweep();
+        recurring.skip("recurring", "Unavailable in every visit", "Jan 9", CleanupSession.Reason.UNVERIFIED, "No matching comment");
+        recurring.verified("first-new");
+        check(recurring.repeatSweepAfterProgress() && recurring.shouldVisit("recurring"),
+            "A still-unverified entry receives a second automatic retry after progress");
+        recurring.skip("recurring", "Unavailable in every visit", "Jan 9", CleanupSession.Reason.UNVERIFIED, "No matching comment");
+        recurring.verified("second-new");
+        recurring = CleanupSession.decode(recurring.encode(), account);
+        check(recurring.repeatSweepAfterProgress() && !recurring.shouldVisit("recurring") && recurring.shouldVisit("third-new"),
+            "A persistently unresolved entry stops reopening after two automatic retries while new history stays eligible");
+        check(recurring.skips.get("recurring").reason == CleanupSession.Reason.UNVERIFIED,
+            "The unresolved entry keeps its verification status and does not count as deleted");
+        recurring.beginSweep();
+        check(recurring.shouldVisit("recurring") && recurring.skips.get("recurring").retryAttempts == 0,
+            "Explicit Check all remaining restores the retry allowance");
         CleanupSession unlimited = new CleanupSession(account, 0);
         unlimited.skip("missing", "Missing", "Jan 9", CleanupSession.Reason.UNAVAILABLE, "Unavailable");
         unlimited.beginAutomaticSweep();

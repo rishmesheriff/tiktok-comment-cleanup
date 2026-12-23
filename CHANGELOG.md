@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.2
+
+- Limit automatic retries of persistently unverified comments to two after the initial skip while continuing productive sweeps of newly visible history.
+- Persist retry attempts across app upgrades and restarts, retaining unresolved entries for inspection and explicit retry.
+- Reset the retry allowance when the user selects Retry skipped or Check all remaining.
+- Add session tests for the retry cap, persistence, continued history traversal and explicit retry reset.
+
 ## v2.1
 
 - Distinguish TikTok's comment-specific unavailable notice from unavailable-video messages and classify the entry as unavailable if the target never appears in the loaded comment sheet.
