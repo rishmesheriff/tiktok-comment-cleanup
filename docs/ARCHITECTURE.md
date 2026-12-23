@@ -45,6 +45,8 @@ A lock icon in Comment history or an unavailable-video message may coexist with 
 
 Sticker-only entries appear as `[Sticker]` in history. When the corresponding comment contains an accessible image with no text, the service requires a unique sticker row attributed to the configured owner and a matching posting date. A long-press on the date reveals the comment action menu. A long-press on the sticker itself opens the sticker menu.
 
+An explicit comment-specific unavailable notice can also appear on an otherwise accessible video. The service retains that notice while searching for the requested comment. If the search ends without a verified match, it records an unavailable result so automatic sweeps do not repeatedly revisit that entry. An explicit retry can check it again later.
+
 ## Session recovery and retries
 
 Each account journal stores confirmed deletions, the requested limit, unresolved skips, the current retry pass, and any pending deletion checkpoint. A deletion is checkpointed before activating its Delete control and cleared after verified deletion or a recorded skip. An incomplete session is resumed explicitly from the dashboard. If its process was terminated with a pending deletion, that entry is treated as unverified until it can be reviewed again.
@@ -75,7 +77,7 @@ Run both pure Java test suites from the repository root with a JDK installed.
 .\tests\run-tests.ps1
 ```
 
-The fixture under `tests/fixture/` is a disposable demonstration of comment history, comment panels and deletion controls. It includes an unavailable post, an empty sheet, a comment hidden until its second visit, and two unavailable-post comments that become visible after a 5.5-second delay. One of those two starts on an unavailable screen and the other starts with an empty sheet. It uses the same Android package name as one supported TikTok package so that the Accessibility service can recognize it. Use it only in a separate test emulator, because it cannot coexist with TikTok under that package name.
+The fixture under `tests/fixture/` is a disposable demonstration of comment history, comment panels and deletion controls. It includes an unavailable post, an empty sheet, an explicit unavailable-comment notice on a public video, a comment hidden until its second visit, and two unavailable-post comments that become visible after a 5.5-second delay. One of those two starts on an unavailable screen and the other starts with an empty sheet. It uses the same Android package name as one supported TikTok package so that the Accessibility service can recognize it. Use it only in a separate test emulator, because it cannot coexist with TikTok under that package name.
 
 To build the fixture in a separate workspace, use the Android SDK `aapt2`, `javac`, `d8`, `aapt`, `zipalign` and `apksigner` tools in the same sequence as `build.ps1`. Point the resource-link step to `FixtureManifest.xml`, compile `FixtureActivity.java`, and sign with a test key. Install both APKs on the emulator and use the sample account `@sample`, display name `Sample Name`.
 

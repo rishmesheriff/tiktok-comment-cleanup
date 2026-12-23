@@ -52,7 +52,7 @@ public final class CleanupService extends AccessibilityService {
     private int navigationAttempts, sameScrolls, missingChecks;
     private boolean running, paused, sawHistory, deleteNotice, commentGone, attemptedDelete;
     private boolean deleteVisibleBeforeHold;
-    private boolean unavailableNotice;
+    private boolean unavailableNotice, targetUnavailableNotice;
     private boolean startedInTikTok, gesturePending, scrollPending, recoverWhenVisible, rewindBackAttempted;
     private String historySignature = "", lastNavSignature = "";
     private String beforeMenuSignature = "", deleteMenuSignature = "", lastDiagnostic = "";
@@ -119,6 +119,7 @@ public final class CleanupService extends AccessibilityService {
         confirmationAttempts = 0;
         lastDiagnostic = "";
         unavailableNotice = false;
+        targetUnavailableNotice = false;
         startedInTikTok = false;
         recoverWhenVisible = true;
         interruptedAt = 0;
@@ -164,6 +165,7 @@ public final class CleanupService extends AccessibilityService {
                     || notice.equals("comment deleted successfully"))) deleteNotice = true;
                 if (stage == Stage.OPEN && UiRules.isUnavailableNotice(notice)) {
                     unavailableNotice = true;
+                    if (UiRules.isCommentUnavailableNotice(notice)) targetUnavailableNotice = true;
                 }
             }
         }
@@ -385,6 +387,7 @@ public final class CleanupService extends AccessibilityService {
             beforeCount = countKey(entries, entry.key);
             deleteNotice = false;
             unavailableNotice = lockedPost;
+            targetUnavailableNotice = false;
             panelShownAt = emptyShownAt = 0;
             attemptedDelete = false;
             commentGone = false;
@@ -517,6 +520,7 @@ public final class CleanupService extends AccessibilityService {
             return;
         }
         boolean panelVisible = UiRules.commentsPanel(t);
+        targetUnavailableNotice |= UiRules.explicitCommentUnavailable(t);
         unavailableNotice |= UiRules.unavailableComment(t) || UiRules.readOnlyCommentsPanel(t);
         long time = now();
         if (elapsed() > 35000) {
@@ -566,7 +570,12 @@ public final class CleanupService extends AccessibilityService {
             ? time - panelShownAt > UNAVAILABLE_MATCH_WAIT : elapsed() > 11500;
         if (searchExpired) {
             remember(snap, "Comment or its author was not readable on the post");
-            skipAndReturn("Could not verify the comment and its owner. Skipping it.");
+            if (targetUnavailableNotice) {
+                skipAndReturn(CleanupSession.Reason.UNAVAILABLE,
+                    "TikTok says this comment is unavailable, and it did not appear in the comment sheet.");
+            } else {
+                skipAndReturn("Could not verify the comment and its owner. Skipping it.");
+            }
         } else {
             setStatus(unavailableNotice ? "Checking whether your comment is still available…"
                 : "Finding the exact comment from your history…");
@@ -992,7 +1001,7 @@ public final class CleanupService extends AccessibilityService {
         // Retained only on-device. The user can explicitly copy this snapshot
         // from the app if they want to share it for troubleshooting.
         UiRules.Tree t = snapshot.tree;
-        StringBuilder detail = new StringBuilder("Comment Cleanup 2.0\n");
+        StringBuilder detail = new StringBuilder("Comment Cleanup 2.1\n");
         detail.append(reason).append("\nStage: ").append(stage)
             .append(" · Delete attempts: ").append(deleteAttempts)
             .append(" · Long-press attempts: ").append(holdAttempts)

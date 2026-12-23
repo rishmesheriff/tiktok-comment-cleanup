@@ -33,8 +33,10 @@ public class FixtureActivity extends Activity {
     private static final String EMPTY_SHEET_COMMENT = "Comment no longer accessible";
     private static final String STICKER_COMMENT = "[Sticker]";
     private static final String MENTION_COMMENT = "@example @another";
+    private static final String EXPLICIT_MISSING_COMMENT = "Removed on a public video";
     private static final List<String> INITIAL = Arrays.asList("test first", "100", "🥰", LONG_COMMENT,
-        BLANK_VIDEO_COMMENT, BLANK_FLAT_COMMENT, STICKER_COMMENT, MENTION_COMMENT, UNAVAILABLE_COMMENT, EMPTY_SHEET_COMMENT, RETRY_COMMENT);
+        BLANK_VIDEO_COMMENT, BLANK_FLAT_COMMENT, STICKER_COMMENT, MENTION_COMMENT, UNAVAILABLE_COMMENT,
+        EMPTY_SHEET_COMMENT, EXPLICIT_MISSING_COMMENT, RETRY_COMMENT);
     private final List<String> comments = new ArrayList<>(INITIAL);
     private final int initialCount = INITIAL.size();
     private String selected;
@@ -120,6 +122,11 @@ public class FixtureActivity extends Activity {
             return;
         }
         boolean hiddenFirstAttempt = false;
+        if (EXPLICIT_MISSING_COMMENT.equals(comment)) {
+            page.addView(text("Comment isn’t available", 17));
+            hiddenFirstAttempt = true;
+            Log.i("CleanupFixture", "Comment-specific unavailable notice on an otherwise public video");
+        }
         if (RETRY_COMMENT.equals(comment)) {
             int openings = getSharedPreferences("fixture", MODE_PRIVATE).getInt("retry_openings", 0);
             getSharedPreferences("fixture", MODE_PRIVATE).edit().putInt("retry_openings", openings + 1).commit();

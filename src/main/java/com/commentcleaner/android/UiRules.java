@@ -677,10 +677,8 @@ final class UiRules {
     }
 
     static boolean isUnavailableNotice(String label) {
+        if (isCommentUnavailableNotice(label)) return true;
         switch (lower(label)) {
-            case "comment isn’t available":
-            case "comment isn't available":
-            case "comment is unavailable":
             case "video unavailable":
             case "video isn’t available":
             case "video isn't available":
@@ -692,6 +690,24 @@ final class UiRules {
             default:
                 return false;
         }
+    }
+
+    static boolean isCommentUnavailableNotice(String label) {
+        String value = lower(label);
+        return value.equals("comment isn’t available") || value.equals("comment isn't available")
+            || value.equals("comment is unavailable");
+    }
+
+    static boolean explicitCommentUnavailable(Tree tree) {
+        // TikTok shows this transient notice above the comment panel. A
+        // comment containing the same words inside the panel is ordinary text.
+        Node header = commentsHeader(tree);
+        for (Node node : tree.nodes) {
+            if (!node.occupiesScreen() || node.bottom >= tree.height * .25
+                || (header != null && node.bottom >= header.top)) continue;
+            for (String label : node.labels()) if (isCommentUnavailableNotice(label)) return true;
+        }
+        return false;
     }
 
     static boolean historyEntryUnavailable(Tree tree, Entry entry) {

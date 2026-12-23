@@ -259,12 +259,20 @@ public final class UiRulesTest {
         UiRules.Node unavailablePanel = panelRoot();
         unavailablePanel.add(node("Comment isn’t available", 72, 48, 216, 47));
         check(UiRules.unavailableComment(tree(unavailablePanel)), "TikTok unavailable-comment notice is recognized");
+        check(UiRules.explicitCommentUnavailable(tree(unavailablePanel)),
+            "A comment-specific unavailable notice above the panel is distinguished from a missing video");
+        check(UiRules.isCommentUnavailableNotice("Comment isn't available"), "The plain apostrophe notice is recognized");
+        UiRules.Node ordinaryNoticeText = panelRoot();
+        ordinaryNoticeText.add(videoComment("Other Person", "Comment isn’t available", 300));
+        check(!UiRules.explicitCommentUnavailable(tree(ordinaryNoticeText)),
+            "An ordinary comment using the notice text does not mark the target unavailable");
         UiRules.Node emptyPanel = panelRoot();
         emptyPanel.add(node("Be the first to comment on this video", 36, 502, 288, 30));
         check(UiRules.emptyCommentPanel(tree(emptyPanel)), "An empty video comments panel is recognized");
         UiRules.Node privatePost = root();
         privatePost.add(node("Post unavailable", 80, 380, 200, 30));
         check(UiRules.unavailableComment(tree(privatePost)), "A private or deleted post screen is recognized immediately");
+        check(!UiRules.explicitCommentUnavailable(tree(privatePost)), "A post notice does not establish that the comment is unavailable");
         UiRules.Node lockedHistory = historyRoot();
         UiRules.Node lockedRow = historyRow("Sample Name", "Unavailable example", "Jan 9", 110);
         lockedRow.add(node("", "Private video", "android.widget.ImageView", 305, 118, 35, 40, false, false, false));

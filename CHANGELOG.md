@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.1
+
+- Distinguish TikTok's comment-specific unavailable notice from unavailable-video messages and classify the entry as unavailable if the target never appears in the loaded comment sheet.
+- Continue matching accessible comments before deciding the unavailable result, and retain the option to explicitly retry unavailable entries later.
+- Exercise the comment-specific notice and other-owner rejection in the emulator fixture.
+
 ## v2.0
 
 - Support newer date-grouped Comment history layouts with separate posting times.

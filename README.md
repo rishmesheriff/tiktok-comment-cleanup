@@ -9,7 +9,7 @@
 <p align="center"><strong>An Android utility for removing your own TikTok comments directly from your comment history.</strong></p>
 
 <p align="center">
-  <strong><a href="https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v2.0.apk">Download v2.0 APK</a></strong>
+  <strong><a href="https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v2.1.apk">Download v2.1 APK</a></strong>
   &nbsp;·&nbsp; <a href="#getting-started">Installation guide</a>
   &nbsp;·&nbsp; <a href="#build-from-source">Build from source</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a>
@@ -19,7 +19,13 @@ Comment Cleanup was built to make reviewing and deleting a large comment history
 
 | Version | Platform | Implementation |
 | --- | --- | --- |
-| 2.0 | Android 7.0+ (API 24) | Native Java, Android AccessibilityService |
+| 2.1 | Android 7.0+ (API 24) | Native Java, Android AccessibilityService |
+
+## What's new in v2.1
+
+- Recognizes TikTok's explicit “Comment isn’t available” notice on otherwise accessible videos.
+- Checks the comment sheet as before, then records the entry as unavailable if the requested comment does not appear. Confirmed unavailable entries are excluded from repeated productive sweeps and remain available for an explicit retry.
+- Preserves the current cleanup session and its verified deletion total when upgrading.
 
 ## What's new in v2.0
 
@@ -71,7 +77,7 @@ Comment Cleanup was built to make reviewing and deleting a large comment history
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/dashboard-v20.png" width="245" alt="Main cleanup dashboard with nine test deletions and two skips"><br><b>Cleanup dashboard</b></td>
+    <td align="center"><img src="docs/screenshots/dashboard-v21.png" width="245" alt="Main cleanup dashboard with nine test deletions and three skips"><br><b>Cleanup dashboard</b></td>
     <td align="center"><img src="docs/screenshots/setup-guide.png" width="245" alt="Seven step setup guide"><br><b>Setup guide</b></td>
     <td align="center"><img src="docs/screenshots/run-options.png" width="245" alt="Confirmation with Delete 100 and Delete all options"><br><b>Run options</b></td>
   </tr>
@@ -100,7 +106,7 @@ Screenshots were captured from the actual app in an Android emulator. The accoun
 
 ## Getting started
 
-1. Download the [v2.0 APK](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v2.0.apk) to your Android phone. Review the source and install it only if you trust it.
+1. Download the [v2.1 APK](https://github.com/rishmesheriff/tiktok-comment-cleanup/raw/refs/heads/main/downloads/Comment-Cleanup-v2.1.apk) to your Android phone. Review the source and install it only if you trust it.
 2. Open the downloaded file with your phone's file manager or browser. Android may ask you to allow installation from that source.
 3. On a Samsung phone, if **Auto Blocker** prevents installation, open **Settings → Security and privacy → Auto Blocker**. Temporarily turn it off, install the APK, then restore the setting. [Samsung installation help](https://www.samsung.com/us/support/troubleshoot/TSG10001914/)
 4. On Android 13 or later, if Accessibility is blocked for the sideloaded app, find **Comment Cleanup** in Android's app settings and use **Allow restricted settings** if available. [Android restricted settings help](https://support.google.com/android/answer/12623953)
@@ -138,6 +144,7 @@ The app uses local Android UI automation. Account settings, counters, per-accoun
 - The v1.8 emulator repeated its history sweep after a successful retry and completed with eight confirmed deletions and two inaccessible entries. Session tests confirm that productive sweeps survive a restart and that a pass with no new deletions stops.
 - The v1.9 viewport rules were exercised against a synthetic model of a history list containing off-screen rows. The reset action cleared a saved eight-deletion, two-skip session; reopening the app retained the zero counts, and a fresh fixture cleanup successfully removed accessible entries.
 - Version 2.0 was tested against TikTok's grouped-date history layout on a real Samsung Galaxy S24 Ultra. Previously skipped @mention comments were automatically deleted after the fix. The updated emulator fixture confirmed nine deletions, including a mention-only comment, and two genuinely inaccessible entries.
+- Version 2.1's emulator fixture confirmed nine deletions and three inaccessible entries. A public-video comment with an explicit unavailable notice was correctly recorded as unavailable, and another entry that became visible during retry was successfully deleted.
 
 The automation depends on TikTok's accessible English UI labels and screen structure. A private or removed video, hidden comment, unsupported UI change or an interrupted run can require a skip or manual intervention. Skipped entries are not counted as successful deletions. This is an independent utility and is not affiliated with TikTok.
 
@@ -174,7 +181,7 @@ src/main/
   res/                      Native Android resources and service metadata
 tests/                      UI-rule tests and a synthetic Android fixture
 docs/                       Screenshots and architecture notes
-downloads/                  Signed v2.0 and earlier APKs
+downloads/                  Signed v2.1 and earlier APKs
 build.ps1                   Reproducible local Android build
 ```
 
