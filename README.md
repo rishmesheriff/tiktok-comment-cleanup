@@ -13,6 +13,7 @@
   &nbsp;·&nbsp; <a href="#getting-started">Installation guide</a>
   &nbsp;·&nbsp; <a href="#build-from-source">Build from source</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">Changelog</a>
+  &nbsp;·&nbsp; <a href="LICENSE">MIT License</a>
 </p>
 
 Comment Cleanup was built to make reviewing and deleting a large comment history practical on a phone. It uses Android Accessibility to follow the same visible controls you would use manually, checks the selected account and comment text, and moves to the next entry when a comment is unavailable or cannot be verified.
@@ -195,4 +196,8 @@ build.ps1                   Reproducible local Android build
 ## Version history
 
 See the [changelog](CHANGELOG.md) for the changes in each version.
+
+## License
+
+Comment Cleanup is released under the [MIT License](LICENSE). Copyright (c) 2026 rishmesheriff.
 
